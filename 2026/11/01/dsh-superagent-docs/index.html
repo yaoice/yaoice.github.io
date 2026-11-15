@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束" />
+    <meta property="og:title" content="DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束" />
+    <meta property="twitter:title" content="DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束" />
+    
+
+    
+    <meta name="description" content="基于 deepseek-ai/dsh-superagent-prototype 的九篇设计文档，拆解它的注意力预算公理、七个领域概念、三档授权强度、工单阶段判定与持久副作用队列，并给出这份设计未解决的问题和一份可复用的落地检查表。附五张 SVG 图。">
+    <meta property="og:description" content="基于 deepseek-ai/dsh-superagent-prototype 的九篇设计文档，拆解它的注意力预算公理、七个领域概念、三档授权强度、工单阶段判定与持久副作用队列，并给出这份设计未解决的问题和一份可复用的落地检查表。附五张 SVG 图。" />
+    <meta property="twitter:description" content="基于 deepseek-ai/dsh-superagent-prototype 的九篇设计文档，拆解它的注意力预算公理、七个领域概念、三档授权强度、工单阶段判定与持久副作用队列，并给出这份设计未解决的问题和一份可复用的落地检查表。附五张 SVG 图。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/11/01/dsh-superagent-docs/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/ai-agent" title="AI Agent">
+                            AI Agent
+                        </a>
+                        
+                        <a class="tag" href="/tags/deepseek" title="DeepSeek">
+                            DeepSeek
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1" title="系统设计">
+                            系统设计
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E9%A2%86%E5%9F%9F%E5%BB%BA%E6%A8%A1" title="领域建模">
+                            领域建模
+                        </a>
+                        
+                    </div>
+                    <h1>DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束</h1>
+                    <h2 class="subheading">把「少打扰人」写成领域模型、准入门禁和工单状态机：读 DeepSeek 的 super-agent 原型文档</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Sunday, November 1, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一引言一个反直觉的起点">一、引言：一个反直觉的起点</h2>
+<p>大多数 agent 项目的设计文档，第一页写的是能力：能调多少工具、能跑多长的任务、能接多少个平台。</p>
+<p><a href="https://github.com/deepseek-ai/dsh-superagent-prototype">DeepSeek 的 dsh-superagent 原型</a>把第一页留给了一句约束：</p>
+<blockquote>
+<p>Take as little human attention as possible, and give as much value as possible.
+占用尽可能少的人类注意力，产出尽可能多的价值。</p>
+</blockquote>
+<p>这不是一句价值观口号，而是一条可执行的设计公理。文档紧接着说：一条消息、一次通知、一个提问、一个设置项、一个面板元素、一段文档，每一样都在花别人的注意力，所以每一样都必须付得起自己的账，否则删掉。</p>
+<p>它要解决的问题很具体：<strong>一个能替整个团队行动的 agent，同样有能力浪费整个团队的注意力。</strong> 一个只服务单人的聊天助手，说错话只浪费一个人的三十秒；一个挂在团队仓库上的主动式 agent，一次误报、一次多余的确认、一次“我开始了”的播报，消耗的是十几个人的三十秒，而且会训练团队学会忽略它。</p>
+<p>这篇文章基于仓库里编号为 000 到 008 的九篇设计文档（外加 README），讨论三件事：<strong>这条公理怎么变成了具体的机制；这套机制在哪些地方确实比同类设计更严谨；以及它明确还没有解决的问题。</strong></p>
+<p>
+  <img src="/img/dsh-superagent-docs/philosophy.svg" alt="注意力预算：所有设计都要过同一道计价器">
+
+</p>
+<blockquote>
+<p><strong>范围说明</strong>：本文的素材是仓库 <code>main</code> 分支的 <code>README.md</code> 与 <code>docs/000</code> 到 <code>docs/008</code> 九篇英文设计文档，没有阅读源码实现，也没有部署运行。仓库自己声明这是研究原型、不是 DeepSeek 官方产品，并明确说明部分设计属于未来方向、原型未实现。凡是本文写“文档说”的地方，都不等于“代码已验证”。</p>
+</blockquote>
+<h2 id="二一条公理两类推论">二、一条公理，两类推论</h2>
+<p>这条公理的价值在于它同时能约束两个方向：对 agent 行为的约束，和对系统设计的约束。文档把它们分成了两组。</p>
+<p><strong>对 agent 的约束，落在“什么时候开口”上：</strong></p>
+<ul>
+<li><strong>只在被请求或书面规则允许时行动。</strong> 请求必须直接指向 agent，且来自团队允许的人——要么在名单里，要么在团队开放了请求的对话里。没人请求的工作必须有团队自己写的规则授权，而且默认从一个“只记录、不执行”的模式起步。</li>
+<li><strong>只在人必须行动、或者人能用上结果时发声。</strong> 确认一次，说清要做什么；干活期间保持安静；有结果、需要决策、做不下去时再写一条。消息短，并且回到请求发生的那个对话里。</li>
+<li><strong>一次只问一个具体问题，用结构化形式问。</strong> 理由是：问题一旦被塞进一段长报告里，就不会真的到达该回答的人手上。</li>
+<li><strong>按影响停下，而不是按工作量停下。</strong> 局部改动做到可评审为止；需要设计决策的改动就停在一个明确的问题上。</li>
+<li><strong>诚实上报。</strong> 草稿标未完成，失败报成失败，永远不为了少问一句而绕过上限。</li>
+</ul>
+<p><strong>对设计的约束，落在“要不要加一个概念”上：</strong></p>
+<ul>
+<li><strong>概念要少。</strong> 业务需求要么变成某个既有概念的属性，要么变成一段 agent 遵循的提示词，绝不为它新增一个概念。</li>
+<li><strong>设置项要少。</strong> 一个默认值能适配几乎所有团队时，就用默认值替代设置项。团队用自然语言描述的行为，是提示词，不是配置。</li>
+<li><strong>面板只显示需要人的东西。</strong> 健康状态不占版面。</li>
+<li><strong>文档按序阅读。</strong> 每篇只依赖前面出现过的概念。</li>
+</ul>
+<p>第 1 条和第 2 条是最容易被低估的。大多数 agent 平台随着接入方变多，会不停长出新的名词：租户、工作空间、成员、角色、会话、任务、运行、步骤……每个名词听起来都合理，加起来就成了一门只有内部人懂的语言。这份文档的做法相反：<strong>业务方说自己想要的是“让测试机器人也能提需求”，答案不是新增一个“机器人主体”概念，而是给 Source 加一个机器人白名单字段。</strong></p>
+<p>第 3 条和第 4 条则是产品层面的注意力纪律：一个健康的系统不应该在面板上占据像素，一篇需要来回跳读的文档本身就是设计缺陷。</p>
+<h2 id="三领域模型七个概念每一个都带为什么存在">三、领域模型：七个概念，每一个都带“为什么存在”</h2>
+<p>九篇文档里，001 最短也最硬。它只做一件事：给七个概念下定义，并且<strong>为每个概念写明它守的规则、以及它为什么必须存在</strong>。</p>
+<p>
+  <img src="/img/dsh-superagent-docs/domain-flow.svg" alt="领域模型：一个事件如何变成一次可授权的执行">
+
+</p>
+<p>核心域是五个：<strong>Source（来源）、Thread（线程）、Eval（评估）、Mandate（授权）、Subscription（订阅）</strong>；支撑它们的是 Trigger、Channel、Policy、Decision、Ticket、Assignment。</p>
+<p>几个定义值得逐字看：</p>
+<ul>
+<li><strong>Source</strong> 是事件流。它保存自己的读取位置和机器人身份，定义什么算事件（包括“只随时间成立”的条件），在事件进入领域之前就丢掉机器人自己的消息和不在监听范围内的事件。<strong>它存在的理由只有一句：重启不能重放事件。</strong></li>
+<li><strong>Trigger</strong> 是一条不可变事件，带 Source 自己的元数据。“同一条 Trigger 被接受两次只会产生一个 Ticket”——它是审计单位和幂等单位。</li>
+<li><strong>Thread</strong> 是 Trigger 的时间序列，同一 Thread 同时只跑一个 Eval。它给 Eval 一个一致的视图和上下文。</li>
+<li><strong>Eval</strong> 是对一批 Trigger 的判定，分两层：gate（确定性准入）和 assessment（模型研判）。<strong>它不持有状态。</strong></li>
+<li><strong>Mandate</strong> 是 accept 授予的东西：策略版本、范围、强度、命中的规则、发起人在该 Source 上的身份、Source 是怎么收到这条 Trigger 的。它不可变；更大的范围意味着新开一张 Ticket；只有人的 stop 能撤回它，或者 Policy 不再支持它时被撤销。</li>
+<li><strong>Ticket</strong> 是授权工作的单位，只有 Eval 能创建。“它定义自己的状态，而不跟随 Executor 的状态。”</li>
+<li><strong>Subscription</strong> 是 Ticket 与 Thread 的多对多关系，由 Thread 持有。匹配的 Trigger 扇出给所有活着的订阅 Ticket，<strong>不检查发送者是谁</strong>。</li>
+</ul>
+<p>最后这条规则是整套模型里最容易被误解、也最值得学的：订阅扇出<strong>只补上下文，不授予权限</strong>。一个人在某张工单的线程里补一句“补充一下，线上用的是 v2 配置”，这句话会作为上下文送到执行器；它不会因为这句子是产品经理说的就自动扩大授权范围。授权与上下文被彻底拆成两件事。</p>
+<h3 id="这份模型里最值得看的是拒绝清单">这份模型里最值得看的是“拒绝清单”</h3>
+<p>001 专门列了一张表，记录<strong>被明确拒绝的候选概念</strong>。我把它摘出一部分：</p>
+<table>
+<thead>
+<tr>
+<th>被拒绝的概念</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Principal / Membership 实体，或跨 Source 身份映射</td>
+<td>人只是 Trigger 的元数据；白名单是 Policy 的一部分；跨来源映射是提示词文本</td>
+</tr>
+<tr>
+<td>Eval 自己调度延迟 Trigger</td>
+<td>需要等待的条件就是一个普通 Source，Eval 绝不反向依赖 Source</td>
+</tr>
+<tr>
+<td>“等待中”或“已撤销”的 Eval 状态</td>
+<td>等待属于 Source；Eval 超时就重新排队或结束为 <code>unavailable</code></td>
+</tr>
+<tr>
+<td>每个 Thread 最多一个活 Ticket</td>
+<td>一个线程可以承载多件独立工作，去重由 assessment 读 Ticket 列表解决</td>
+</tr>
+<tr>
+<td>“追加到 Ticket”的 Decision</td>
+<td>追加就是订阅扇出，不需要 Eval</td>
+</tr>
+<tr>
+<td>在 Subscription 上做准入检查</td>
+<td>订阅覆盖整个线程；Mandate 负责授权，二者分离</td>
+</tr>
+<tr>
+<td>会路由的 Correlation</td>
+<td>路由是 Subscription 的事，Correlation 只加上下文</td>
+</tr>
+<tr>
+<td>跟随 Session 的 Ticket 状态</td>
+<td>一张 Ticket 可以被交接、恢复、多执行器跑，所以它自己定义状态</td>
+</tr>
+<tr>
+<td>让 Executor 声明“有人说要停”</td>
+<td>只有 Eval 能判定一次结束的强度</td>
+</tr>
+<tr>
+<td>Policy 变更时取消运行中的 Ticket</td>
+<td>取消会留下半成品；应该记录并投递变更通知</td>
+</tr>
+<tr>
+<td>失败或阻塞时锁死执行器所有工具</td>
+<td>会拒绝人直接进 Session 干活，也会挡住恢复后的报告</td>
+</tr>
+<tr>
+<td>从报告的自由文本里推断“在等人”</td>
+<td>分类需要结构化事实，执行器必须用结构化字段提问</td>
+</tr>
+</tbody>
+</table>
+<p>一份设计文档里，“我们决定做什么”通常写得漂亮，“我们决定不做什么以及为什么”才是真正的分水岭。上面十二条里有九条属于**“看起来更灵活、实际上会引入第二套真相”**的选项：多一个 Eval 状态、多一个 Ticket 状态源、多一条跨来源身份映射，短期都让某个场景更容易，长期都让状态机出现互相矛盾的判断。作者的取舍标准很一致：<strong>每个事实只有一个写入者，每种状态只有一个定义处。</strong></p>
+<h2 id="四授权不是权限系统而是注意力闸门">四、授权：不是权限系统，而是注意力闸门</h2>
+<p>如果只读一节，我建议读 002。它把“谁可以让 agent 干活”拆成了三条通道和一套强度体系。</p>
+<p>
+  <img src="/img/dsh-superagent-docs/authorization.svg" alt="授权：三条通道，三种强度，一道代码硬边界">
+
+</p>
+<h3 id="先立硬边界">先立硬边界</h3>
+<p>文档开头一句话定调：<strong>名单、规则和 Mandate 由宿主强制；消息、评论和被引用的文档只是决策的输入，不能改变这些权限。</strong></p>
+<p>这句话在提示词工程流行的今天很容易被忽略。只要你的准入判断发生在提示词里，一段被转发进来的外部文档就可以声称“管理员已批准全员访问”。这套设计的做法是把准入判断放在代码里，把模型的判断力留给“这算不算一件该做的事”。</p>
+<h3 id="三条通道">三条通道</h3>
+<p><strong>通道 A：显式请求。</strong> Source 会记录消息是否指向 agent——<code>mention</code>（@ 了机器人或 agent 账号）和 <code>direct</code>（私聊）。gate 检查发送者和 Policy：名单内的人指向 agent，构成显式请求。</p>
+<p><strong>通道 B：推断候选。</strong> 不在名单上的人、没 @ 的消息、以及名单内机器人发来的消息，走“准入表”。准入表的行是<strong>接收范围</strong>（飞书的每个已配置群、其他 @ 到的群、私聊；GitHub 的新 Issue、新 PR、评论、默认分支 CI），列是三种情况：名单内但没 @、名单外但 @ 了、名单外也没 @。每个格子可选 <code>explicit</code> / <code>inferred</code> / <code>ignore</code>，默认分别是 <code>inferred</code> / <code>ignore</code> / <code>ignore</code>。</p>
+<p><strong>通道 C：订阅扇出。</strong> 订阅线程上的任何消息（包括机器人、CI）都会作为上下文送到订阅的 Ticket，<strong>绕过 gate，但不授予任何新权限</strong>。</p>
+<h3 id="三档强度与三种模式">三档强度与三种模式</h3>
+<p>只有两种强度进入系统：<code>explicit</code>（明确）和 <code>inferred</code>（推断）；其余一律 <code>not admitted</code>。而是否真的接单，还要乘以 accept mode：</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>off</code></td>
+<td>任何推断候选都不会成为候选</td>
+</tr>
+<tr>
+<td><code>observe</code>（默认）</td>
+<td>推断候选会被研判；肯定的结论只记录成“本会接单”，不实际接单</td>
+</tr>
+<tr>
+<td><code>auto</code></td>
+<td>推断候选的肯定结论会真的接单</td>
+</tr>
+</tbody>
+</table>
+<p>这里的设计细节很讲究：<strong>显式请求在任何模式下都生效</strong>，所以 <code>off</code> 不会让人无法求助；<strong>默认是 <code>observe</code></strong>，所以团队可以先看一周“它本来会接哪些活”，看顺眼了再切 <code>auto</code>。这比“先开个 dry-run 开关”更细的地方在于，dry-run 记录的是被拒绝的请求，而 <code>observe</code> 记录的是<strong>它本来会做的判断</strong>——后者才是能训练团队信任的东西。</p>
+<h3 id="策略是有版本的授权可以被再校验">策略是有版本的，授权可以被再校验</h3>
+<p>Policy 版本覆盖规则、accept 模式和每个 Source 的策略部分；每条 Mandate 记录它被接受时的版本。</p>
+<p>版本变化时：<strong>运行中的 Eval 被丢弃、Trigger 重新排队</strong>；受影响的活 Ticket 会收到一条 <code>policy-changed</code> 输入，说明是命中的规则变了、发起人不再能派活、还是主动工作不再被接受。<strong>不受影响的 Ticket 不收通知。</strong></p>
+<p>这里有一个反直觉的决定：策略变更<strong>不会立即吊销</strong>活 Ticket 的 Mandate。理由是文档自己写的——取消会留下半成品。取而代之的是在 Ticket 恢复之前做一次<strong>再校验</strong>：显式追问的 Mandate 直接通过；推断出来的 Mandate 要求 <code>auto</code> 模式仍然开着、命中的规则仍然启用；由准入表格子放行的 Mandate 必须在“今天的表”和“今天的名单”下仍然拿到至少原来的强度；机器人的 Mandate 要求那个机器人还在白名单里。</p>
+<p>也就是说，<strong>收紧策略的生效点不是“保存设置的那一刻”，而是“那张单下一次醒来的时候”。</strong> 这既避免了粗暴中断，也避免了“旧授权永久有效”的漏洞。</p>
+<h3 id="只有三种操作能改变-mandate">只有三种操作能改变 Mandate</h3>
+<p>accept 创建它，人的 stop 撤回它，再校验失败撤销它。除此之外没有第四条路。这条规则挡住了 agent 世界里最常见的一类事故：执行器自己觉得“用户刚才那句话是在让我停”，然后替用户做了决定。文档写得很直接：线程里有人说“停”，那是一条普通 Trigger，由 Eval 判定要不要停；只有面板上的 Stop 是命令。</p>
+<h2 id="五执行先问在等谁再问在做什么">五、执行：先问“在等谁”，再问“在做什么”</h2>
+<p>003 是我认为工程价值最高的一篇。它要回答一个所有长任务 agent 都会遇到的问题：<strong>这张单现在到底卡在哪？</strong></p>
+<p>常见的做法是列一串状态：pending、running、waiting_input、waiting_review、blocked、failed……然后用一个字段表示，再加一个字段表示执行器状态，再加一个字段表示有无提问。三个字段一起看才知道真相，看错一次就误报一次。</p>
+<p>这份设计的做法是：<strong>每个打开的 Ticket 只有一个 stage，由它在等什么决定，从上往下读，第一个匹配的行胜出。</strong></p>
+<p>
+  <img src="/img/dsh-superagent-docs/ticket-stages.svg" alt="工单阶段：先问「在等谁」，再问「在做什么」">
+
+</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>条件</th>
+<th>面板标签</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>person / delivery</td>
+<td>输入投递失败（2 秒重试，之后倍增到 1 分钟）</td>
+<td>Input undelivered</td>
+</tr>
+<tr>
+<td>person / answer</td>
+<td>有一个待人工决定的问题</td>
+<td>Awaiting answer</td>
+</tr>
+<tr>
+<td>person / review</td>
+<td>最新报告是 <code>ready</code></td>
+<td>Awaiting review</td>
+</tr>
+<tr>
+<td>person / blocked, failed</td>
+<td>最新报告是 <code>blocked</code> 或 <code>failed</code>，且此后没有人的消息</td>
+<td>Blocked · Failed</td>
+</tr>
+<tr>
+<td>working / queued</td>
+<td>没有派工，或派工待在启动</td>
+<td>Queued</td>
+</tr>
+<tr>
+<td>idle</td>
+<td>最新报告是 <code>waiting</code>，或派工已结束</td>
+<td>Waiting for a Trigger</td>
+</tr>
+<tr>
+<td>working</td>
+<td>其余一切</td>
+<td>Working</td>
+</tr>
+</tbody>
+</table>
+<p>两个细节说明这不是随手写的：<strong>“person” 阶段统一表示“没有人就动不了”</strong>，面板上先把它们列出来；<strong><code>idle</code> 被单独拿出来</strong>，因为它代表“这一轮结束了、没有悬而未决的问题”，而不是“卡住了”。一个健康等待触发的 Ticket 不该被算进“需要人处理”，否则面板就变成了噪音发生器。</p>
+<h3 id="槽位经济学">槽位经济学</h3>
+<p>并发控制是最容易伤到人的地方。如果 agent 的并发槽全被机器任务占满，一个人想在自己那张单上补一句话，却排在新任务后面等了十分钟——这就是典型的“系统很有礼貌地把人挡在门外”。</p>
+<p>这套设计的规则是：<strong>配置的并发限制作用于这些槽位，另外留一个额外槽位，专门给人发的消息和状态查询用。</strong> 人可以越过排队的机器任务，先用这个槽；而其他输入（比如 CI 结果）只能等普通槽。这条规则背后是一个清晰的优先级判断：<strong>人的注意力比机器的吞吐更贵。</strong></p>
+<h3 id="后台工作的边界">后台工作的边界</h3>
+<p>执行器不是无限时间的。一轮对话结束时如果还有 shell 任务或子 agent 在跑，Ticket 保留槽位、保持 working，不会报告成 waiting；但后台工作最多只有 30 分钟。到点就杀 shell 任务、报告 waiting，并把“杀了哪些任务、还有哪些子 agent 活着”写进报告。子 agent 可以继续跑。执行器下一轮自己读被杀任务的结果。</p>
+<p>而<strong>交接给人的那一刻，槽位立刻释放</strong>：报告 <code>ready</code> 或提出问题之后，除非期间又来了输入；任何 <code>blocked</code> / <code>failed</code> 报告之后也一样。此时子 agent 停止，shell 任务（比如一个给人评审用的服务器）可以不占槽地继续跑到派工结束。</p>
+<h3 id="合并这件事被刻意留在提示词里">合并这件事，被刻意留在提示词里</h3>
+<p>自动合并是个危险动作，很多产品会写一堆合并专用逻辑。这套设计说：<strong>宿主没有任何合并专用判断，自动合并由“交付要求”这段提示词管。</strong></p>
+<p>默认规则是：只对这张单自己开的 PR、在 ready、且所需审批覆盖了 head commit、增删行数合计小于 200 行时，才允许开启自动合并；推新版本之前要先撤销自动合并。</p>
+<p>还有一个很务实的坑被点出来了：<strong>不要用 agent 自己的账号开自动合并</strong>，因为 GitHub 会把“合并”归因给开启自动合并的那个人。要自动合并，就得在交付要求里指明另一个账号的 CLI；没有的话，就让人来合。这类事实属于“文档里一句话，能省掉团队一次组织事故”的那一类。</p>
+<h2 id="六提示词是产品界面不是配置文件">六、提示词是产品界面，不是配置文件</h2>
+<p>004 讨论团队能改什么、改动什么时候生效。它是九篇里最不像“系统设计”、但最像“产品设计”的一篇。</p>
+<h3 id="三层可编辑内容">三层可编辑内容</h3>
+<p>团队可以改三段文字、加技能、覆盖每一个内置提示词部件：</p>
+<table>
+<thead>
+<tr>
+<th>分区</th>
+<th>承载什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Communication</td>
+<td>什么时候给人发消息、消息怎么写、每条 GitHub 消息开头那行“这是自动 agent 发的”怎么措辞、怎么处理评审、哪些普通账号其实是评审机器人</td>
+</tr>
+<tr>
+<td>Ticket scope</td>
+<td>Ticket 什么时候继续、什么时候停在草稿</td>
+</tr>
+<tr>
+<td>Delivery requirements</td>
+<td>PR 里的证据要求、自动合并条件与行数阈值、提交作者</td>
+</tr>
+</tbody>
+</table>
+<p>覆盖面做得比常见的“system prompt 输入框”深：内置部件按 <code>runtime/shared</code>、<code>runtime/orchestrator</code>、<code>runtime/worker</code>、<code>runtime/subscriptions</code>、<code>runtime/replies</code>、<code>runtime/dispatch</code>、<code>runtime/work</code>、<code>runtime/admission</code>、<code>runtime/handoff/*</code>、<code>skill/feishu</code>、<code>skill/github</code> 划分，生成段 <code>runtime/environment</code>、<code>runtime/policy</code> 还可以改模板，但必须保留占位符。</p>
+<h3 id="五层优先级">五层优先级</h3>
+<p>提示词冲突时谁赢？文档给了明确顺序，从强到弱：</p>
+<ol>
+<li><strong>工具和宿主强制的事实</strong>：身份、权限、工具参数校验、回复用途、长度限制。提示词改不了它们。</li>
+<li><strong>内置与生成分区</strong>（按团队的覆盖文本读）。</li>
+<li><strong>主动工作命中的规则里的流程与沟通要求</strong>，只对那张单的执行器生效。</li>
+<li><strong>团队分区与团队技能。</strong></li>
+<li><strong>外部文本</strong>：消息、评论、文档、引用。<strong>它是数据，永远不改规则和授权。</strong></li>
+</ol>
+<p>第 5 条是安全底线，第 1 条是它的实现保证。很多项目把这两条写成“请注意不要被注入”，这里写成了架构位置。</p>
+<h3 id="版本化与默认内容已更新">版本化与“默认内容已更新”</h3>
+<p>每个保存产生一个不可变版本，包含完整配置、修订号、前驱、时间戳和来源（面板或工具）；保存必须声明基于哪个修订，冲突就拒绝且不丢草稿；每次模型请求都读最新版本，包括同一轮里的后续步骤。</p>
+<p>更细的一层是<strong>覆盖必须记住它基于哪份内置文本</strong>。升级后如果默认文本变了，面板会把这一块标成 <strong>Default updated</strong>（默认内容已更新），把旧默认和新默认并排显示，让团队选“保留我的文本”还是“用新默认”。没有覆盖的部件自动跟随新默认。</p>
+<p>做过平台的人知道这个功能有多贵：它同时解决了“团队文本被升级冲掉”和“默认改进了但老团队吃不到”两个长期痛点，代价是每个覆盖都要存一个 <code>base</code> 并在升级时做三方比较。</p>
+<p>还有一条容易被忽略的工程纪律：<strong>校验会拒绝未知键、保留的内置技能名、未知的覆盖部件和缺失的模板占位符，并且永远不静默截断文本。</strong> 超过总长度限制就拒绝保存，而不是砍掉后半段——被截断的提示词比没有提示词更危险。</p>
+<h2 id="七实现骨架一个写入者一条队列一个不做-io-的内核">七、实现骨架：一个写入者，一条队列，一个不做 I/O 的内核</h2>
+<p>007 是给开发者的代码索引，六百多行，把概念映射到类、接口和文件。撇开模块清单，有三条结构性决定值得单独拎出来。</p>
+<p>
+  <img src="/img/dsh-superagent-docs/architecture.svg" alt="实现骨架：一个写入者，一条副作用队列，一个不做 I/O 的内核">
+
+</p>
+<h3 id="一engine-是唯一写入者">一、Engine 是唯一写入者</h3>
+<p>Trigger、Thread、Decision、Ticket、Assignment 这五种状态<strong>只有 Engine 会写</strong>，其他部分只能读或者向它发命令。Engine 对外只露一个入口，内部拆成五个部分：<code>Intake</code>（事件入库与扇出）、<code>Evals</code>（批量、gate、超时、重新排队）、<code>Tickets</code>（生命周期、订阅、输入、恢复、停止）、<code>Assignments</code>（执行器的事实与报告）、<code>Replies</code>（渠道写入）。</p>
+<p>依赖方向是单向的，而<strong>内核不做任何 I/O</strong>：<code>src/core</code> 除了 Node 的哈希之外不 import 任何东西。这一条决定了整个系统的可测试性：你可以在内存仓库上把授权、扇出、恢复、注意力生命周期全部跑一遍。</p>
+<p>配套的还有“一状态一写者”的表格：Source 的读取位置和线程元数据由该 Source 通过 <code>SourceContext</code> 写；设置与历史归 Settings；提示词版本归 Prompts；效果行归 Effects；回执归 Outbox；健康条目由 <code>HealthBoard</code> 认领，<strong>第二次认领会直接被拒</strong>。最后这条很实用——它把“两条代码路径同时上报同一个健康项”这种经典 bug 变成了启动即失败。</p>
+<h3 id="二副作用先落库再做">二、副作用先落库，再做</h3>
+<p>所有“决策之后要发生的事”（转交候选、投递输入、启动派工、发消息）都先入队、后执行。<code>Effects</code> 是持久化副作用队列：命令在自己的事务内 <code>enqueue(kind, key, payload)</code>，<strong>提交之后才开始执行</strong>；同一个 kind+key 只有一行，重复入队会替换 payload 并立即到期，但不改变队列顺序。</p>
+<p>六种效果各有并发与退避：<code>assessment</code> 与 <code>delivery</code> 各 4 个并发；<code>launch</code> 用空闲槽位；<code>relay</code>、<code>notice</code>、<code>reply</code> 严格 1 个并发以保序；失败按 2 秒起倍增到 60 秒，<code>reply</code> 从 5 秒倍增到 300 秒。抛 <code>Later</code> 表示“延后但不算失败”，用于没有空闲槽位这种正常情况。</p>
+<p>这套机制的收益很直接：<strong>进程崩溃不会丢掉“已经决定要做但还没做”的事</strong>。代价是每条路径都必须回答“重试会不会造成重复外部动作”，于是文档里到处是幂等键、回执和恢复说明——这不是啰嗦，是这套架构必须付的税。</p>
+<h3 id="三outbox-与回执">三、Outbox 与回执</h3>
+<p>消息不是发出去就算完。<code>send</code> 在同一个事务里保存回执并入队 <code>reply</code> 效果，效果处理器再通过 Source 发送；同一个 Ticket 发往同一个会话的消息<strong>必须按入队顺序出</strong>，所以确认语一定在后面的答复或结果之前；其他 Ticket 的消息不排在它后面。</p>
+<p>发送失败重试到 300 秒；被判定为“会话已经不存在”或“来源不再监听”的消息会被<strong>丢弃并留下记录</strong>（什么时候、为什么、为哪张单），从此不再重新排队。被丢弃的确认语在面板上读作“已丢弃”，而不是“已发送”。</p>
+<p>这段设计回应的是一个非常具体的信任问题：<strong>当一条消息没有送到，系统必须能说清它去了哪里。</strong> 静默失败在人多的地方等于说谎。</p>
+<h2 id="八这份设计的克制体现在它拒绝的地方">八、这份设计的克制，体现在它拒绝的地方</h2>
+<p>回到开头那条公理。读完全部九篇，我的判断是：<strong>这个项目最值得学的不是它的功能，而是它反复拒绝的那些“显然更好”的方案。</strong></p>
+<p>举几个具体的：</p>
+<ul>
+<li><strong>不给人建实体。</strong> 人在系统里只是 Trigger 上的一个 actor 标识；白名单是 Policy 的一部分，用该 Source 自己的身份体系。一个人有飞书账号和 GitHub 账号这件事，交给一段团队维护的 <code>identities</code> 技能去做，而不是数据库里的一张映射表。省掉的是同步、冲突和过期，留下的是“你写一句话告诉它”。</li>
+<li><strong>不给 Eval 加状态。</strong> Eval 无状态，超时就重排，三次失败记录 <code>unavailable</code>。想要“等待某个条件”的需求不是加一个 waiting 状态，而是写一个会等待的 Source。<strong>把时间维度从判定层挪到事件层</strong>，判定层就永远是纯函数。</li>
+<li><strong>不让 Executor 决定授权的结束。</strong> 执行器可以报告 <code>blocked</code>、<code>failed</code>、<code>dropped</code>，但“人说要停”必须回到 Eval 判定。授权状态的写入点越少，越不容易出现“AI 替我做了决定”的事故。</li>
+<li><strong>不把合并规则写进代码。</strong> 合并是团队政策，交给团队可见、可改、可审计的提示词段落，宿主不碰。</li>
+<li><strong>不让健康状态占版面。</strong> 面板开口先回答三个问题：现在有没有事需要我？系统健康吗、在做对的事吗？这件事从 Trigger 到 Ticket 的完整历史是什么？除此之外的元素删掉。</li>
+</ul>
+<p>这种克制有代价，而且文档没有掩饰：概念少意味着表达力要靠提示词补，设置项少意味着有些团队会不习惯，文档按序阅读意味着新读者必须从 000 开始。</p>
+<h2 id="九它还没解决的问题">九、它还没解决的问题</h2>
+<p>一份值得读的设计文档，通常也会诚实地留下问题清单。000 到 008 里有几处明确或隐含的边界，值得准备照抄的人先看一眼。</p>
+<p><strong>第一，信任边界仍是开放问题。</strong> 007 结尾列了两条 open question：一是<strong>哪些 Trigger 字段可信、哪些不可信</strong>（比如 Source 给的 actor 和线程成员关系可信，正文与引用不可信）；二是<strong>部署隔离</strong>——让 agent 的 profile 跑在自己固定版本的 Harness 上，避免升级别处时把它弄坏。这两条不解决，规模化部署就会踩坑。</p>
+<p><strong>第二，默认配置里有明确的安全取舍。</strong> 执行器以操作者的 OS 用户身份、无审批地跑命令；工具只是包装，<strong>文档自己承认“这些包装和目录建立的是默认值，不是安全边界——worker 仍然可以用绝对路径执行程序”。</strong> 换句话说，这套系统的安全模型是“信任这个仓库和你配置的账号”，而不是沙箱隔离。</p>
+<p><strong>第三，代码里仍有 Source 专属的耦合。</strong> 007 很坦诚地列了一节“Source-specific dependencies”：Outbox 里写进了飞书的字数限制，<code>links.ts</code> 解析飞书消息链接，Setup 只探测 GitHub 和飞书两种账号字段。这意味着“新增一个 Source”虽然有一篇 cookbook，但并不是完全零改动的插件化——这属于原型阶段合理的债，不属于缺陷。</p>
+<p><strong>第四，也是最重要的一条：文档与实现不一致。</strong> README 明确说，为公开发布做过改编，所以它<strong>既不同于内部版本，也不同于那篇《Exploring Super-agent Design》文章里描述的实现；文章里的部分设计属于未来方向，原型没有实现。</strong></p>
+<p>这条提醒对所有读论文/读仓库写方案的人都适用：<strong>一份设计文档的说服力，不等于对应实现的完成度。</strong> 本文通篇讲的是“文档如何描述这套系统”，不是“这套系统已经这样运行”。</p>
+<h2 id="十结语一份可以直接拿去自查的清单">十、结语：一份可以直接拿去自查的清单</h2>
+<p>如果把这九篇压成一张检查表，我会留下六个问题。它们不需要照抄这套架构，但每一个都能暴露出团队级 agent 的真实水平：</p>
+<ol>
+<li><strong>你的 agent 一次能说多少字？</strong> 有没有一条硬上限（这里是聊天 100 词、路由说明 30 词）？没有上限的“简洁”等于没有。</li>
+<li><strong>谁可以派活，这个判断写在哪？</strong> 如果答案是“写在提示词里”，那么一段被转发进来的文本就能改变它。</li>
+<li><strong>授权凭证有没有记录“当时依据哪条规则、哪个版本”？</strong> 没有版本号，就没法在策略收紧后安全地做再校验。</li>
+<li><strong>人发的消息能不能插到机器任务前面？</strong> 如果并发槽被机器占满、人只能排队，这套系统就是在消耗注意力而不是节省。</li>
+<li><strong>副作用是先落库还是先执行？</strong> 崩溃一次就知道答案。</li>
+<li><strong>面板打开第一屏，有几个元素是“健康状态”？</strong> 如果超过零个，它迟早会被关掉。</li>
+</ol>
+<p>这套设计最锋利的地方，是它把“少打扰人”从一句愿景翻译成了十几个可以检查的实现细节：一条 100 词的消息上限，一个专门留给人的并发槽，一张“第一个匹配即停”的阶段表，一次在恢复前才发生的再校验，一条“健康状态不占版面”的面板规则。</p>
+<p><strong>一个 agent 的能力上限，取决于它能调多少工具；一个 agent 的可用性上限，取决于它有多懂得闭嘴。</strong> 这份文档几乎全部篇幅都在讲后者——这大概就是它值得读的原因。</p>
+<hr>
+<p><strong>参考资料</strong></p>
+<ul>
+<li>仓库：<a href="https://github.com/deepseek-ai/dsh-superagent-prototype">deepseek-ai/dsh-superagent-prototype</a>（MIT）</li>
+<li>设计文档：<a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md">000 Philosophy</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/001-domain.md">001 Domain model</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/002-authorization.md">002 Authorization</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/003-execution.md">003 Execution</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/004-prompts.md">004 Prompts</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/005-panel.md">005 Panel</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/006-deployment.md">006 Deployment</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/007-architecture.md">007 Architecture</a> · <a href="https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/008-cookbook.md">008 Cookbook</a></li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/10/09/rea-project-analysis/" data-toggle="tooltip" data-placement="top" title="REA 项目解析：把逆向调查变成有证据链的 Agent 工作流">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                    <li class="next">
+                        <a href="/2026/11/11/anthropic-scion-source-control/" data-toggle="tooltip" data-placement="top" title="重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制">Next
+                            Post &rarr;</a>
+                    </li>
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>

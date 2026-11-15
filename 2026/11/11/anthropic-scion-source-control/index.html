@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制" />
+    <meta property="og:title" content="重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制" />
+    <meta property="twitter:title" content="重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制" />
+    
+
+    
+    <meta name="description" content="基于 Anthropic 研究博客《Redesigning source control at Anthropic》的中文解读。文章梳理 git 在 100 GB 历史、每天 2500 万次检出的单体仓库上为何撑不住，逐条拆解 Scion 的六条设计原则、changeset 与派生数据模型、三层缓存拓扑和不问“你有什么”的协商协议，再复盘 7 人团队 5 个月完成迁移的经验与边界，包括工程师为何常常要说“不”、merge queue 为何在 agent 规模失效。">
+    <meta property="og:description" content="基于 Anthropic 研究博客《Redesigning source control at Anthropic》的中文解读。文章梳理 git 在 100 GB 历史、每天 2500 万次检出的单体仓库上为何撑不住，逐条拆解 Scion 的六条设计原则、changeset 与派生数据模型、三层缓存拓扑和不问“你有什么”的协商协议，再复盘 7 人团队 5 个月完成迁移的经验与边界，包括工程师为何常常要说“不”、merge queue 为何在 agent 规模失效。" />
+    <meta property="twitter:description" content="基于 Anthropic 研究博客《Redesigning source control at Anthropic》的中文解读。文章梳理 git 在 100 GB 历史、每天 2500 万次检出的单体仓库上为何撑不住，逐条拆解 Scion 的六条设计原则、changeset 与派生数据模型、三层缓存拓扑和不问“你有什么”的协商协议，再复盘 7 人团队 5 个月完成迁移的经验与边界，包括工程师为何常常要说“不”、merge queue 为何在 agent 规模失效。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/11/11/anthropic-scion-source-control/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/anthropic" title="Anthropic">
+                            Anthropic
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E6%BA%90%E7%A0%81%E6%8E%A7%E5%88%B6" title="源码控制">
+                            源码控制
+                        </a>
+                        
+                        <a class="tag" href="/tags/ai-coding" title="AI Coding">
+                            AI Coding
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E5%BC%80%E5%8F%91%E8%80%85%E5%9F%BA%E7%A1%80%E8%AE%BE%E6%96%BD" title="开发者基础设施">
+                            开发者基础设施
+                        </a>
+                        
+                        <a class="tag" href="/tags/git" title="git">
+                            git
+                        </a>
+                        
+                    </div>
+                    <h1>重造源码控制：Anthropic 的 Scion 与 agent 规模的版本控制</h1>
+                    <h2 class="subheading">当写代码不再是瓶颈：git 撞上 agent 规模后，Anthropic 用 5 个月重造了一套版本控制系统</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Wednesday, November 11, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一引言瓶颈从写代码挪到了别处">一、引言：瓶颈从“写代码”挪到了别处</h2>
+<p>Anthropic 这篇文章的开头只有两句话，但信息量很大：</p>
+<blockquote>
+<p>在 Anthropic，写代码已经不是构建系统或做研究的瓶颈。</p>
+<p>现在的瓶颈，是为人类规模而建的那一整套开发者基础设施：源码控制、构建、CI。</p>
+</blockquote>
+<p>这句话值得停一下。过去十年，工具链优化的默认目标是“帮人更快地写代码”——补全、生成、审查。当 Claude 能自主跑研究循环、能微调复杂程序、能从零搭出新服务之后，最先崩的不是人的产能，而是那些<strong>假设了人的操作频率与阅读速度</strong>的基础设施。其中最先出问题的是源码控制，因为它是所有开发动作的入口。</p>
+<p>应对方式也很直接：Anthropic 自研了一套版本控制系统 <strong>Scion</strong>，并用<strong>5 个月</strong>把单体仓库从 git 完整迁移过去。同期还配套建了代码评审界面 <strong>Antique</strong>、代码搜索、仓库级 IAM，以及一套面向大规模已评审代码的合入方式。</p>
+<p>这篇文章不是“我们又造了个轮子”的宣言，它把自己定位成一个案例研究，并反复声明边界（后文会讲）。但对任何正在把 agent 塞进研发流程的团队来说，它提供了一个少见的视角：<strong>当你的客户端从人变成 agent，哪些设计假设会先失效。</strong></p>
+<p>
+  <img src="/img/anthropic-scion-source-control/cover.svg" alt="当写代码不再是瓶颈，源码控制成了瓶颈">
+
+</p>
+<h2 id="二git-撞墙把分布式工具的假设搬到集中式负载上">二、git 撞墙：把分布式工具的假设搬到集中式负载上</h2>
+<h3 id="21-四个数字">2.1 四个数字</h3>
+<p>先看 Anthropic 单体仓库的实际规模：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>数值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主分支历史大小</td>
+<td>近 <strong>100 GB</strong></td>
+</tr>
+<tr>
+<td>压缩后的工作副本</td>
+<td><strong>超过 25 GB</strong></td>
+</tr>
+<tr>
+<td>每天代码检出次数（仅 CI）</td>
+<td>约 <strong>2,500 万次</strong></td>
+</tr>
+<tr>
+<td>若朴素地 fetch，git 流量</td>
+<td><strong>超过 600 PB/天</strong></td>
+</tr>
+</tbody>
+</table>
+<p>600 PB/天这个数字不是巧合，它是“每个客户端都要一份完整仓库”这条假设的直接推论。2,500 万次检出乘以一份几十 GB 的对象图，怎么优化传输都补不回来。</p>
+<p>而合并量还在继续上涨：2026 年 5 月的日均合并约 2,500 次，到 9 月已经超过 30,000 次。</p>
+<h3 id="22-错位在哪里">2.2 错位在哪里</h3>
+<p>git 是一个<strong>去中心化</strong>系统：每个 clone 都是完整、自包含的仓库，可以离线算 diff、读历史、查 blame、检出任意版本。对绝大多数仓库，这是正确设计，也是 git 成为行业标准的原因。</p>
+<p>但它假设了客户端会离线、且需要完整副本。而 Anthropic 的客户端几乎全是 <strong>agent 和 job</strong>——它们天然在线，本来就跑在数据中心里，随时能问服务器。</p>
+<blockquote>
+<p>大多数公司其实把 git 当集中式系统用（只有一份权威副本），但 git 的协议仍然按分布式来设计。</p>
+</blockquote>
+<p>这就形成了一个尴尬的局面：<strong>为离线场景做的优化，在大仓库上反而变成了扩展性的负担。</strong></p>
+<p>
+  <img src="/img/anthropic-scion-source-control/scale-gap.svg" alt="git 的设计假设被 agent 规模撑裂了">
+
+</p>
+<h3 id="23-能想到的变通他们都试过了">2.3 能想到的变通，他们都试过了</h3>
+<p>git 本身提供了切片工具：shallow clone、sparse checkout、promisor remote。大单体仓库的常见做法则是内部 git mirror，加上存放在 blob 存储里的仓库快照（seeds）。</p>
+<p>Anthropic 全都用过，峰值时同时运维着<strong>数百个内部 git mirror</strong>。结果是：</p>
+<ul>
+<li>时间买到了，但随着合并率上升，运维成本指数级上升；</li>
+<li>seeds 在两次刷新之间不断落后于 main 的 tip；</li>
+<li>依赖历史的操作（diff、blame）在部分克隆上需要越来越多的额外维护。</li>
+</ul>
+<p>这类方案的本质是<strong>用缓存弥补协议的不匹配</strong>。缓存能救急，但救不了“缓存永远比真相旧”这件事。</p>
+<h3 id="24-设计出发点">2.4 设计出发点</h3>
+<p>于是他们问了一个反过来的问题：</p>
+<blockquote>
+<p>如果我们从一开始就把“agent 永远在线”当作事实来设计源码控制，它会是什么样？</p>
+</blockquote>
+<p>先行技术并不缺：Google 的 <strong>Piper</strong>、Meta 的 <strong>Sapling</strong>（尤其是其服务端 <strong>Mononoke</strong>）。脚注里特别点明，Mononoke 首创了 Scion 使用的许多技术，尤其是 <strong>Bonsai 数据模型</strong>。</p>
+<h2 id="三六条设计原则">三、六条设计原则</h2>
+<p>Scion 的六条原则，每一条都在撤销一个为离线世界做的妥协。</p>
+<p>
+  <img src="/img/anthropic-scion-source-control/six-principles.svg" alt="如果从头假设“客户端永远在线”，源码控制会长成什么样">
+
+</p>
+<p><strong>1. 客户端永远在线。</strong> 不再假设客户端能脱离服务器工作，协议围绕“服务器始终可达”设计，客户端按需取数据。</p>
+<p><strong>2. 客户端与服务端不对称。</strong> 这是最反 git 直觉的一条。git 里每个客户端都能成为完整 server；Scion 里服务端负责回答文件历史与 blame、创建 commit、执行 merge 与 rebase，客户端只负责维护有界的本地对象缓存、在磁盘上布局工作副本、监听文件变化、提供交互。客户端几乎不做计算，换来的是本地数据需求的大幅下降。</p>
+<p><strong>3. 一套完整的源码控制服务可以支撑很多新应用。</strong> 在 git 里，一个 CI job 想知道“谁最后改了这行”，要么自备仓库副本，要么依赖厂商的专有 API。Scion 把客户端用的所有查询都暴露成 API，很多 job 根本不需要本地仓库。文章举的例子是自动化 bisect 与 revert 流水线——没有廉价、程序化的访问方式，这种流水线在规模上无法实践。</p>
+<p><strong>4. 一切必须水平可扩展。</strong> 数百个 mirror 会把容量吃干净，仓库一旦超出镜像的磁盘或内存上限，就不再可扩展。Scion 中仓库数据是分布式的，每个组件独立扩容，<strong>任何地方都没有完全物化的仓库副本</strong>，也<strong>没有 packfile</strong>，因此不需要仓库维护。</p>
+<p><strong>5. 提交必须廉价、增量、无锁。</strong> commit、rebase、merge 全在服务端完成，不需要 push，但每次操作都必须快。关键在于：创建 commit 与更新下游数据结构的成本，<strong>随变更大小缩放，而不是随仓库总大小缩放</strong>。此外，Scion 的开发流程<strong>不鼓励 refs</strong>，只保留 main 或发布分支——因为让所有 server 就某个全局状态达成一致，是一个迫近的扩展性问题。</p>
+<p><strong>6. 工作副本是可选的，且天然稀疏。</strong> 每天数千万次检出，所以尽量<strong>避免 checkout</strong>：CI 只要某个 commit 与其 merge base 的 diff，直接问服务器就行。协议以 sparse checkout 和 virtualized checkout（按需物化）为中心，真正落盘时只为实际读取的内容付费。</p>
+<h2 id="四scion-怎么工作">四、Scion 怎么工作</h2>
+<h3 id="41-工作单元是-changeset而不是-commit">4.1 工作单元是 changeset，而不是 commit</h3>
+<p>Scion 的工作单元叫 <strong>changeset</strong>，它是<strong>写前日志（WAL）中的一条记录</strong>。它存了 git commit 里大多数预期内容，但有一处关键差异：</p>
+<ul>
+<li>git commit 存的是<strong>指向一棵 tree 的指针</strong>；</li>
+<li>changeset 存的是<strong>相对第一个父提交变更的文件列表</strong>，每个文件附带指向 blob 存储中压缩内容的<strong>内容寻址指针</strong>。</li>
+</ul>
+<p>这个选择带来的是吞吐上的连锁反应：接收一条 changeset 不需要 packfile、不需要加锁、不需要跨服务器协调、也不需要移动 ref。Scion 技术上支持 refs，但创建和获取 commit 都不涉及 refs；移动一个 ref 只是 <strong>Spanner 单行上的 compare-and-swap</strong>，与创建 changeset 完全分离。</p>
+<p>脚注里说明了“以第一个父提交为基准”是一个风格选择：在 trunk-based 的单体仓库里，人们真正关心的只有主线 commit 的历史与 blame。</p>
+<p>
+  <img src="/img/anthropic-scion-source-control/changeset-model.svg" alt="一次提交到底存了什么">
+
+</p>
+<h3 id="42-派生数据让新查询变成再加一种">4.2 派生数据：让新查询变成“再加一种”</h3>
+<p>changeset 只记录变更，回答不了“谁最后编辑了这一行”“哪些 commit 影响过这个文件”。所以 Scion 从 changeset 派生出额外结构：file blame、path history 的专用结构，以及用于 commit graph 的跳表（skip lists）。</p>
+<p>所有非 changeset 直接组成部分的数据，统称 <strong>derived data</strong>，由<strong>唯一一套通用机制</strong>计算。每种派生数据都是<strong>递归定义</strong>的：某个 changeset 上的值，由它父提交上的值算出来。</p>
+<p>这个设计的收益常被低估：</p>
+<ol>
+<li>出现新的、能加速某类操作的数据结构时，<strong>新增一种派生数据很容易</strong>；</li>
+<li>每种派生数据可以选<strong>急切计算或延迟计算</strong>，避免物化用不上的数据；</li>
+<li>客户端看不到这些结构的内部，因此<strong>可以在完全不改客户端的前提下替换它们</strong>。</li>
+</ol>
+<p>文章提到，他们已经多次新增派生数据类型，例如 copy detection 和基于路径的文件搜索索引。</p>
+<h3 id="43-协商协议不问你有什么只问我要哪些对象">4.3 协商协议：不问“你有什么”，只问“我要哪些对象”</h3>
+<p>这部分是整篇文章技术上最漂亮的地方。</p>
+<p>git 的 fetch 协商，核心是把客户端已有的 refs 告诉服务器，让服务器算差量，再压成一个 packfile 传回来。Scion 的 <code>scn</code> 客户端反过来：</p>
+<ul>
+<li><strong>协商不告诉服务器“我已经有什么”，而是只针对客户端想要的 trees 与 blobs 操作</strong>；</li>
+<li>从 root tree 开始，客户端检查本地存储缺失哪些 tree，<strong>递归请求</strong>，然后对 blobs 重复同样的过程；</li>
+<li>每个请求都是<strong>永不变化的特定对象</strong>，任何一层缓存都能回答。</li>
+</ul>
+<p>后果有三点，每一点都直接对应前面的原则：</p>
+<ul>
+<li>架构天然长得像<strong>分层缓存（tiered caches）</strong>，而不是“一次大传输”；</li>
+<li>过程<strong>可恢复（resumable）</strong>，因为不存在单个多 GB 的 packfile 响应；</li>
+<li>sparse 甚至 virtualized checkout <strong>不需要特殊支持</strong>——“客户端只是不去要它不想要的 tree”。</li>
+</ul>
+<h3 id="44-三层拓扑同构-rpc严格分层">4.4 三层拓扑：同构 RPC，严格分层</h3>
+<p>
+  <img src="/img/anthropic-scion-source-control/scion-topology.svg" alt="Scion 三层拓扑：越往上越便宜，越往下越权威">
+
+</p>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>scion-daemon</strong></td>
+<td>客户端通过 socket 与它通信；为<strong>整个节点</strong>存对象。多数节点都要访问单体仓库，同节点上的 job 复用大部分相同对象。每个 daemon 从<strong>周期性刷新的快照</strong>起步，之后只与所在区域的 tree/blob 缓存服务器通信</td>
+</tr>
+<tr>
+<td><strong>scion-cache</strong></td>
+<td>区域级缓存，<strong>直接从内存以 daemon 消费的磁盘格式流式发送对象</strong>，不需要即时计算差量或做 delta 压缩。缺对象时向权威 server 请求</td>
+</tr>
+<tr>
+<td><strong>scion-server</strong></td>
+<td>权威层，按需从 <strong>Spanner</strong> 或<strong>云存储</strong>读取</td>
+</tr>
+</tbody>
+</table>
+<p>三层<strong>响应完全相同的 RPC</strong>，客户端不需要知道缓存拓扑。理论上任意一层都能与任意一层通信，但他们<strong>严格强制分层以隔离故障域</strong>——避免区域 cache 故障把压力顶到上游 server，进而拖垮整个系统。</p>
+<p>这套东西能水平扩展的前提是：所有源码控制数据<strong>内容寻址</strong>，一旦存储就不再变化，于是<strong>任意 server 都能无协调地缓存</strong>。用文章的话说，server fleet 本质上就是“一批可以顺手计算派生数据、并把结果写回 Spanner 的大缓存”。</p>
+<h3 id="45-收益">4.5 收益</h3>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>各层缓存命中率</td>
+<td>均<strong>超过 99%</strong></td>
+</tr>
+<tr>
+<td>长生命周期状态</td>
+<td><strong>不需要</strong>，易于扩容</td>
+</tr>
+<tr>
+<td>基础设施 CPU/内存足迹</td>
+<td>比原 git 镜像方案<strong>小 200 倍</strong></td>
+</tr>
+<tr>
+<td>CI 与研究任务检出速度</td>
+<td><strong>快两个数量级</strong>（秒级 vs 分钟级）</td>
+</tr>
+<tr>
+<td>CI 单项收益</td>
+<td><strong>25% CPU 容量节省</strong></td>
+</tr>
+<tr>
+<td>仓库维护</td>
+<td>客户端与缓存<strong>均不需要</strong></td>
+</tr>
+</tbody>
+</table>
+<p>注意“不需要长生命周期状态”这一条。它听起来像运维细节，实际上决定了扩容曲线：没有需要搬迁的状态，扩容就只是加机器。</p>
+<h2 id="五造这套东西学到了什么">五、造这套东西学到了什么</h2>
+<p>时间线上有个巧合：Scion 的启动，与 <strong>Claude Mythos Preview</strong>、<strong>Claude Tag</strong> 的内部可用大致同期。这两个东西既放大了对 Scion 的需求，也显著加速了它的构建。</p>
+<h3 id="51-一个能说明问题的例子">5.1 一个能说明问题的例子</h3>
+<p>年初，团队基本是手写完成 git→Scion 摄取流水线的第一版原型，自己觉得还不错。拿到早期 Claude Mythos Preview 快照后，他们让它<strong>整体重写</strong>，<strong>没有给任何进一步指示</strong>。产出的版本：</p>
+<ul>
+<li>内存占用<strong>减少 20 倍</strong>；</li>
+<li>速度快 <strong>4 倍</strong>；</li>
+<li>同时保留了摄取顺序与数据结构方面<strong>所有隐式不变量</strong>。</li>
+</ul>
+<p>最后一条比前两条更难。性能优化经常是靠破坏隐含约定换来的，而这次没有。</p>
+<h3 id="52-小团队的快速开发会变得更常见">5.2 小团队的快速开发会变得更常见</h3>
+<p><strong>7 个人</strong>，同时做了 Scion、Antique 以及另外半打相关系统，并在 5 个月内完成完整迁移。期间每天合并的代码量<strong>增长了 10 倍</strong>。</p>
+<p>作者提醒读者对比一下历史：过去开发和部署这样一套源码控制系统，通常需要公司多年迭代迁移，投入多得多的工程师。</p>
+<h3 id="53-工程师的价值没减但工作性质变了">5.3 工程师的价值没减，但工作性质变了</h3>
+<p>这是全文最坦率的一段：</p>
+<blockquote>
+<p>参与这套系统的所有工程师，现在都会认为 Claude 在<strong>写代码</strong>这件事上比自己更强。</p>
+</blockquote>
+<p>那工程师还在提供什么？三样东西：对高层系统间各组件的理解、设计层面的取舍、以及对“要解决什么问题、需要达到什么规模”的知情选择。</p>
+<p>然后是最反直觉的一句：</p>
+<blockquote>
+<p>很多时候，工程师的角色是<strong>对 Claude 说“不”</strong>。</p>
+</blockquote>
+<p>原因是 agent 会为了满足某种本不该被允许的模式而<strong>违反核心系统约束</strong>，这在迁移过程中尤其常见。文章举的例子很具体：多个系统试图<strong>线性读取 commit log</strong> 来暴力查某个变更何时合入 main，而不是去问代码评审工具。行为上它“能跑通”，但它把一个 O(1) 的查询退化成了 O(n) 的扫描，还给主干加了不该有的负载。</p>
+<p>Anthropic 大量使用<strong>对抗性评审（adversarial review）</strong>，效果显著，但评审本身可能<strong>视野狭窄（myopic）</strong>，所以还需要熟练工程师把 Claude 从“针对假设性担忧的过度工程”里拉回来。文中的例子是一次评审不信任另一个内部服务，于是 Claude 加了过量校验和复杂度。</p>
+<p>团队<strong>仍然评审每一个变更请求</strong>，但关注点是<strong>变更的意图（intent）</strong>，而不是逐行读代码。</p>
+<h3 id="54-优化与质量可以同时提升">5.4 优化与质量可以同时提升</h3>
+<p>因为 Claude 写代码的速度远超人类，Scion 是团队做过的<strong>测试最充分、防御最完善</strong>的代码库之一。即便时间紧，他们仍然构建了<strong>针对所有遇到过的非平凡基础设施与源码控制交互的 hermetic 模拟</strong>，加上 fuzzing 和精细的限流。</p>
+<p>“顺手”的收益也有：某次一处绕过索引的祖先查询被优化，专家可能要花几天到几周分析调优，而 Claude <strong>第二天又做了一遍</strong>。</p>
+<h3 id="55-为新型单体仓库的安全打底">5.5 为新型单体仓库的安全打底</h3>
+<p>在巨型单体仓库里，安全、保密与合规和规模同等重要。Scion 从一开始就纳入了这些：</p>
+<ul>
+<li><strong>丰富的仓库级访问控制</strong>；</li>
+<li>权限可以<strong>下放到单个目录</strong>，从而在保留单体仓库好处的同时保护最敏感的代码；</li>
+<li>评审工具能表达<strong>复杂的审批语义约束</strong>，把“纯注释变更”和“敏感逻辑变更”区分开，让人工评审者聚焦在后果最大的那些变更上。</li>
+</ul>
+<h3 id="56-superfans让-claude-执念于一个组件的健康">5.6 “superfans”：让 Claude 执念于一个组件的健康</h3>
+<p>团队大量使用 Claude Tag 监控系统各组件。做法是：<strong>为每个组件建一个 Slack 频道，让 Claude 只关注这个组件的健康</strong>——scion-daemon superfan、scion-cache superfan、Antique merge queue superfan，如此等等。</p>
+<p>这些 superfan 能访问遥测与日志，表现得<strong>像一位无事可做、只刷图表找异常的资深工程师</strong>。系统当然也有传统告警，但 superfan 能发现<strong>微妙、新颖的问题</strong>，让传统告警“相形之下显得单维”。</p>
+<h3 id="57-被彻底质疑的旧前提">5.7 被彻底质疑的旧前提</h3>
+<p>最有意思的是最后一条：这个项目促使团队重新审视其他为人类规模设计的工作流。</p>
+<ul>
+<li><strong>正规的 merge queue 在 agent 规模下意义不大</strong>；</li>
+<li>当成百上千个变更可以在测试运行时合入，<strong>CI 到底意味着什么</strong>？</li>
+</ul>
+<p>他们无法有效复制业界标准的“merge queue 全局仓库锁”，转而投入<strong>合入后（post-merge）与部署前（pre-deploy）的自动化测试</strong>。代价是并发变更<strong>可能冲突</strong>——但 <strong>Claude 修复冲突的速度通常比人类发现冲突还快</strong>。</p>
+<p>这句话之所以成立，恰恰因为前面那些设计：冲突修复的瓶颈不在“人是否能想清楚”，而在“代码是否已经就位”。</p>
+<h2 id="六边界它不是-git-的替代品">六、边界：它不是 git 的替代品</h2>
+<p>文章在结论部分做了很明确的自我限定，这部分比技术细节更值得抄下来：</p>
+<blockquote>
+<p>Scion 绝不是 git 在通用场景下的合适替代品。</p>
+</blockquote>
+<p>这些概念<strong>只对真正巨大的单体仓库有意义</strong>——要么有数万名工程师，要么有大量 agent 在高产地写代码。Anthropic 还有一个特殊条件：<strong>内部可花的 token 远超任何其他企业现实中愿意花的量</strong>，这既是为了满足自身开发需求，也是为了测试 Claude 的能力。</p>
+<p>为什么不开源或产品化？作者给的答案很实在：</p>
+<ul>
+<li>与 git 差异太大，企业需要迁移开发生命周期的<strong>每一环</strong>；</li>
+<li>需要自有的代码评审、代码搜索、CI；</li>
+<li>Anthropic 内部这些组件<strong>高度定制化</strong>，别的组织很难采用；</li>
+<li>更担心做一个“取悦所有人”的公共版本<strong>并不会真的有用</strong>。</li>
+</ul>
+<h2 id="七真正可迁移的部分四条给生态的建议">七、真正可迁移的部分：四条给生态的建议</h2>
+<p>作者预计这类问题在<strong>未来 6 到 12 个月</strong>会更普遍，所以认为最有影响力的做法是<strong>分享思路</strong>，让其他团队能在<strong>不脱离 git 模型</strong>的前提下应用 Scion 里最成功的部分：</p>
+<ol>
+<li><strong>git server 不必和 git client 工作方式相同。</strong> 存在能显著改善扩展性的新型服务端架构。</li>
+<li><strong>Git 平台可以提供像 Scion 那样全面的服务端 RPC</strong>，甚至可以<strong>跨 forge 标准化</strong>，让 git 客户端学会与之通信。</li>
+<li><strong>协商协议不必保持今天的样子。</strong></li>
+<li><strong>git 的 sparse / shallow 特性应该能良好组合（compose well）。</strong></li>
+</ol>
+<p>这四条其实可以压缩成一句话：<strong>协议层面的解耦，比客户端层面的优化更能救规模。</strong> 你可以继续用 git 的客户端、git 的工作流、git 的心智模型，但服务端与协商机制不必受同一套假设约束。</p>
+<p>文章结尾对 git 社区致意：git 社区花了近二十年为数百万开发者扩展这个平台，而 Anthropic 的贡献要窄得多——只是分享了 agentic 软件开发如何与这些系统相互作用的一份早期观察，希望能与 GitHub、GitLab 和开源社区一起支撑开发者不断变化的需求。</p>
+<h2 id="八给正在把-agent-塞进研发流程的团队">八、给正在把 agent 塞进研发流程的团队</h2>
+<p>如果把这篇文章当成一份检查表，我会留下五个问题：</p>
+<ol>
+<li><strong>你的哪个基础设施还在假设“客户端会离线”？</strong> 一旦客户端全是常驻 agent，完整副本、离线计算、单次大批量传输都会变成负担。</li>
+<li><strong>你的缓存是在弥补协议，还是在放大协议？</strong> 数百个 mirror 买到的是时间，买不到扩展性；判断标准是“缓存是否会不断落后于真相”。</li>
+<li><strong>你的提交成本随什么缩放？</strong> 如果它随仓库总大小缩放而不是随变更大小缩放，那 agent 的高频提交一定会把它压垮。</li>
+<li><strong>你的派生数据能不能替换？</strong> 把 blame、索引、commit graph 当作可重算的派生物，而不是需要迁移的资产，换代成本会低一个数量级。</li>
+<li><strong>你的工程师还在评审代码，还是评审意图？</strong> 当 Claude 写得比人快，人的价值转移到“说不”和“定规模”上——这两件事没有自动化替代品。</li>
+</ol>
+<p>最后一点感受：这篇文章表面上在讲版本控制，实际在讲<strong>当一个系统的客户端从人变成 agent 之后，哪些隐含假设会先碎</strong>。Scion 只是第一个被撞碎的东西，因为它在最前面。</p>
+<h3 id="资料来源">资料来源</h3>
+<ul>
+<li>Anthropic Research：<a href="https://www.anthropic.com/research/redesigning-source-control">Redesigning source control at Anthropic</a>（10 月 15 日更新，补充了先驱项目的更多细节）</li>
+<li>文中数据时间范围为 2026 年 1 月至 9 月；相关先行技术为 Google Piper、Meta Sapling / Mononoke 与 Bonsai 数据模型</li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/11/01/dsh-superagent-docs/" data-toggle="tooltip" data-placement="top" title="DeepSeek Super-agent 原型解读：把「少打扰人」做成一整套工程约束">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                    <li class="next">
+                        <a href="/2026/11/11/fold-subagents-into-main-agent-loop/" data-toggle="tooltip" data-placement="top" title="把 subagent 折叠进主循环：多 agent 架构的一份减法指南">Next
+                            Post &rarr;</a>
+                    </li>
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>
