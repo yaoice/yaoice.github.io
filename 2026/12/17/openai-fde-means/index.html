@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没" />
+    <meta property="og:title" content="OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没" />
+    <meta property="twitter:title" content="OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没" />
+    
+
+    
+    <meta name="description" content="OpenAI 前线部署工程（FDE）负责人 Colin Jarvis 在 2026 年 10 月 22 日公开了 FDE 团队的工作方式：他们为填补「部署鸿沟」而成立，先盯结果做到生产可用，再用 Codex 把 90% 定制代码换掉、让第二个团队 1 天上线，也会和 Research 一起把语音客服关键 eval 从 60% 推到 90%&#43;。本文逐节拆解半导体、John Deere、Presence、Tax AI、电信语音五个案例，并给出可落地的判断清单。含九张 SVG 图。">
+    <meta property="og:description" content="OpenAI 前线部署工程（FDE）负责人 Colin Jarvis 在 2026 年 10 月 22 日公开了 FDE 团队的工作方式：他们为填补「部署鸿沟」而成立，先盯结果做到生产可用，再用 Codex 把 90% 定制代码换掉、让第二个团队 1 天上线，也会和 Research 一起把语音客服关键 eval 从 60% 推到 90%&#43;。本文逐节拆解半导体、John Deere、Presence、Tax AI、电信语音五个案例，并给出可落地的判断清单。含九张 SVG 图。" />
+    <meta property="twitter:description" content="OpenAI 前线部署工程（FDE）负责人 Colin Jarvis 在 2026 年 10 月 22 日公开了 FDE 团队的工作方式：他们为填补「部署鸿沟」而成立，先盯结果做到生产可用，再用 Codex 把 90% 定制代码换掉、让第二个团队 1 天上线，也会和 Research 一起把语音客服关键 eval 从 60% 推到 90%&#43;。本文逐节拆解半导体、John Deere、Presence、Tax AI、电信语音五个案例，并给出可落地的判断清单。含九张 SVG 图。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/12/17/openai-fde-means/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/ai-agent" title="AI Agent">
+                            AI Agent
+                        </a>
+                        
+                        <a class="tag" href="/tags/openai" title="OpenAI">
+                            OpenAI
+                        </a>
+                        
+                        <a class="tag" href="/tags/fde" title="FDE">
+                            FDE
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                        <a class="tag" href="/tags/codex" title="Codex">
+                            Codex
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                    </div>
+                    <h1>OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没</h1>
+                    <h2 class="subheading">部署鸿沟、先要结果、可复制、补能力缺口，以及「去找更难的问题」</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Thursday, December 17, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一一个来自团队内部的问题">一、一个来自团队内部的问题</h2>
+<p>2026 年 10 月 22 日，OpenAI 前线部署工程（Forward Deployed Engineering，FDE）负责人 Colin Jarvis 发了一篇题为《What FDE means at OpenAI》的文章，副标题很直白：他们做什么、怎么工作，以及如何解决企业最难的问题、交付真正的影响。</p>
+<p>文章开头是一个很 OpenAI 式的场景。Codex 发布之后，团队里有人问 Colin：</p>
+<blockquote>
+<p>&ldquo;What do we do when Codex can just one-shot the use cases we spent the last few months building?&rdquo;</p>
+<p>当 Codex 能一把梭掉我们过去几个月搭的用例时，我们还做什么？</p>
+</blockquote>
+<p>Colin 的回答是：这个问题正好撞上了 OpenAI FDE 的核心。FDE 的工作，是<strong>和客户并肩、理解他们最难的问题，并建出他们能依赖的解决方案</strong>；过程中学到的东西，会反过来塑造产品，也给 Research 提供具体的问题去攻克。</p>
+<blockquote>
+<p>&ldquo;That is progress. If we make ourselves obsolete every couple of months, our FDE team is doing its job.&rdquo;</p>
+<p>这就是进步。如果我们每隔几个月就把自己变没，那说明 FDE 团队做对了。</p>
+</blockquote>
+<p>他在 2025 年初把这个团队建起来，为的是填一个叫 <strong>「部署鸿沟」（the deployment gap）</strong> 的东西：<strong>模型看起来能做到的事，和人们能在工作中可靠用起来的事之间，那段距离。</strong></p>
+<blockquote>
+<p><strong>封面图提示词</strong>：极简技术信息图风格，浅灰底色（<code>#f8fafc</code>），左右两张白色圆角卡片分别代表「模型能力」与「真实业务价值」，中间隔着一段标注为「部署鸿沟」的空隙，一枚蓝色（<code>#3b82f6</code>）的「FDE」徽章像桥一样连接两边；底部一条琥珀色（<code>#f59e0b</code>）描边的横条写着「做得对，就是每过几个月就把自己变没」；整体扁平化、无渐变、低饱和度，仅用蓝、绿、琥珀三种语义色，线条干净，留白充足，16:9 横构图。</p>
+</blockquote>
+<p>
+  <img src="/img/openai-fde-means/cover.svg" alt="部署鸿沟：模型看起来能做到 vs 真实业务价值">
+
+</p>
+<p>为什么会有这条鸿沟？原文的判断是：模型能力的推进速度，快过了把它用起来的系统和流程。有时缺的那块拼图是一个产品；有时模型在 benchmark 上表现很好，却应付不了真实世界里的变量与约束。</p>
+<p>于是 FDE 的工作围绕客户最难的问题展开（下图）：模型今天能干的事，就和 Product、客户一起做成可复制的方案；模型还差一口气的地方，就和客户、Research 一起把缺口定义清楚、推动改进。</p>
+<p>
+  <img src="/img/openai-fde-means/two-paths.svg" alt="部署鸿沟怎么补：两条路，一个目标">
+
+</p>
+<p>这里有一个容易被忽略的目标定义：<strong>每次 engagement 的目的，是让下一个客户站在更好的起点上。</strong> 原文的说法是，如果能把「地板」抬高到下一次这类问题不再需要 FDE 才能解决，这一次交付就算做对了。</p>
+<h2 id="二john-deere硬件省下的-70卡在会不会用">二、John Deere：硬件省下的 70%，卡在「会不会用」</h2>
+<p>原文给的第一个案例是 John Deere——一家 200 年历史的农业企业。他们面临的挑战是：<strong>怎么把个性化的建议规模化地给到农户。</strong></p>
+<p>先看硬件。John Deere 的精准除草技术 See &amp; Spray 用摄像头和机器学习识别杂草、只对杂草喷洒，而不是整块田都处理，<strong>化学品使用最多减少 70%</strong>。</p>
+<p>但问题在于，要拿到这 70% 的好处，前提是农户得知道怎么配置这项技术、怎么规划整个季节、以及怎么在条件变化时调整做法。<strong>硬件把成本降下来了，使用门槛却还在。</strong></p>
+<p>John Deere 部署 OpenAI 的 API，把这块支持做成个性化且可规模化的（下图）：</p>
+<ul>
+<li>用自然语言回答农户的各类问题；</li>
+<li>给出量身定制的配置指导与建议；</li>
+<li>识别设备什么时候没有发挥出应有的潜力；</li>
+<li>帮农户理解自己从这项技术里到底获得了什么价值。</li>
+</ul>
+<p>
+  <img src="/img/openai-fde-means/john-deere.svg" alt="John Deere：从精准农机到贯穿农户旅程的顾问">
+
+</p>
+<p>文章强调的重点落在最后一句上：机会不局限于某一次交互，而在于<strong>贯穿整个客户旅程</strong>地提供相关指导，让农户更高效、也更可持续地用好自己的设备。原文把这类问题总结为 FDE 要解决的那类挑战：帮组织从「拥有 AI 能力」走到「在复杂、真实的环境里交付实际价值的系统」。</p>
+<p>但原文紧接着也承认了这类工作的难处：</p>
+<blockquote>
+<p>&ldquo;Everyone wants to build something that has never existed. Fewer people want to do what it takes to get there.&rdquo;</p>
+<p>所有人都想造出从未存在过的东西，但愿意为此付出代价的人少得多。</p>
+</blockquote>
+<p>这类问题往往是开放式的：没有现成的 ground truth，也没有 playbook。想招到有能力的 FDE、同时不断抬高「够用」的基线，只能靠持续的实验与实践。</p>
+<h2 id="三先要结果start-with-the-outcome">三、先要结果：Start with the outcome</h2>
+<p>在每次 FDE 团队会议的开头，Colin 会放一张幻灯片，上面只有一条核心价值观：</p>
+<blockquote>
+<p><strong>Start with the outcome, do what it takes to succeed, then follow with scale.</strong></p>
+<p>从结果出发，做一切必须做的事去赢得成功，然后再谈规模化。</p>
+</blockquote>
+<p>他的解释很朴素：一个漂亮的 demo 能走很远——直到有人问它在真实世界里能不能跑通。FDE 的工作标准不是 demo，而是<strong>把客户的问题解决到我们敢在生产里背书的标准。</strong></p>
+<h3 id="半导体客户让芯片验证变成-ai-native">半导体客户：让芯片验证变成 AI-native</h3>
+<p>原文举的例子是 2025 年中与一家大型半导体客户的合作。当时大约 <strong>15 名 FDE</strong> 一起推进 <strong>10 多个用例</strong>，目标是把客户的验证流程做成 AI-native，覆盖三个方向：</p>
+<ul>
+<li>定向测试生成（directed test generation）</li>
+<li>根因分析与调试（root cause analysis and debugging）</li>
+<li>架构助手（an architecture assistant）</li>
+</ul>
+<p>在半导体行业，验证大约占一个项目 <strong>70%</strong> 的工作量——机会足够大，切入点也足够多。</p>
+<p>有意思的是团队构成：有些 FDE 几天前才刚加入 OpenAI，<strong>从来没做过半导体</strong>。他们直接嵌入客户的验证团队，业余时间学芯片设计，并且和客户的工程师一起搭 eval，用来检验 AI 能否生成有用的测试、能否正确诊断芯片失效。</p>
+<p>一边学，一边为每个用例写定制 harness。<strong>头 3 到 6 个月，所有用例都进了生产，也获得了早期用户采用。</strong></p>
+<p>
+  <img src="/img/openai-fde-means/outcome-first.svg" alt="先要结果：半导体验证案例的几个数字">
+
+</p>
+<p>结果好不好，看数字：定向测试生成带来约 <strong>48%</strong> 的时间节省；内核优化带来 <strong>22%</strong> 的性能中位提升；过去要花<strong>数周</strong>的调试被压缩到<strong>数小时</strong>。</p>
+<p>把这些数字一起摆出来之后，客户的首席硬件官问了一句：</p>
+<blockquote>
+<p>&ldquo;Did you guys work as chip designers before coming here?&rdquo;</p>
+<p>你们来之前是做芯片设计师的吗？</p>
+</blockquote>
+<p>Colin 的评论是：</p>
+<blockquote>
+<p>&ldquo;Our FDEs don&rsquo;t need to know the industry on day one but it is their responsibility to learn it.&rdquo;</p>
+<p><strong>FDE 不需要第一天就懂这个行业，但学会这个行业是他们自己的责任。</strong></p>
+</blockquote>
+<p>他进一步解释：随着 coding assistant 让软件开发本身变得更快，理解客户的业务反而变得<strong>更加重要</strong>。所以 FDE 团队是<strong>通用型和领域专家混编</strong>的——要有足够的行业知识来做出靠谱的判断，也要有足够的好奇心去质疑现状里的假设。</p>
+<p>在生命科学领域，这个逻辑的体现是：FDE 们的科学背景，能帮他们赢得临床前药物发现研究者的信任——无论是靶点验证与优先级排序、基因表达分析，还是化学合成路线重建，这些专业背景让他们能对「工作流该怎么改」给出有依据的判断。</p>
+<p>
+  <img src="/img/openai-fde-means/learn-domain.svg" alt="FDE 不需要第一天就懂行业，但必须学会">
+
+</p>
+<h2 id="四让成功可复制90-的定制代码被拿掉">四、让成功可复制：90% 的定制代码被拿掉</h2>
+<p>价值已经证明了，但新的问题也出现了：每个用例<strong>仍然需要太多的定制集成</strong>，几乎没法直接扩展到下一个团队。接下来的挑战是：既要保住这些结果，又要让软件更容易部署和维护。</p>
+<p>这时候 Codex 的能力已经长上来了。一位 FDE 试着把自己的应用<strong>围绕 Codex 重构</strong>，然后和团队一起，把各个用例搬到以 Codex 为核心的公共 harness 上：</p>
+<ul>
+<li>原本的定制应用，变成建立在公共 Codex 原语上的 <strong>plugins 和 skills</strong>；</li>
+<li>Codex 本身成了界面，此前为各个用例分别写的<strong>终端 UI 和 CLI 全部退役</strong>；</li>
+<li>每个项目的定制代码<strong>大约被去掉了 90%</strong>。</li>
+</ul>
+<p>这直接改变了工作流的构建、维护和扩展方式（下图）：一是可以享受 Codex 的集中改进，每个用例需要写的胶水代码更少；二是关键功能被打包成 skills 与 plugins，不但方便团队之间共享，还能由 AI CoE（卓越中心）集中管控；三是扩展到下一个团队变得异常简单——<strong>换一组 connectors / MCP servers，搭一套新的 evals（他们同样有对应的 skill），就能跑起来。</strong></p>
+<p>
+  <img src="/img/openai-fde-means/repeatable.svg" alt="让成功可复制：砍掉 90% 定制代码">
+
+</p>
+<p>原文给了一个 2026 年 8 月的例子：<strong>首次部署花了两个月，扩展到第二个团队只用了一天。</strong> 之后接入的团队越来越快。</p>
+<p>这又是另一种「把自己变没」。走到生产的那段工作，已经证明清楚了什么重要；随着底层产品变强，团队可以把大部分定制实现替换掉，同时保住它交付的价值。原文用斜体强调了为什么要按这个顺序：</p>
+<blockquote>
+<p><em>This is why the order matters. LLMs let us build fast. Use that speed to get something valuable into users&rsquo; hands, learn what holds up in practice, and then scale what works.</em></p>
+<p><strong>顺序很重要。LLM 让我们能快速构建——那就用这个速度先把有价值的东西送到用户手里，在实践里看清什么站得住，再去规模化那些站得住的部分。</strong></p>
+</blockquote>
+<h3 id="产品从交付里长出来presence-与-tax-ai">产品从交付里长出来：Presence 与 Tax AI</h3>
+<p>这条路径不只适用于单个客户。原文接着给了两个「从部署反哺产品」的例子（下图）。</p>
+<p><strong>OpenAI Presence</strong> 是企业级语音与聊天 agent 的产品，但它长自真实的客户部署：最早是 Swarm，之后演进为 Agents API，再到今天的 Presence。如今，<strong>一个客户超过一半的来电已经由 AI 处理</strong>。把这些部署送进生产的过程，教会了团队两件事：哪些问题必须定制解决，以及哪些 building blocks 可以被其他团队直接复用。把这些积木带进 Presence 之后，开发者不必重搭底座，就能自动化受监管的工作流。每一次部署都在塑造产品，也让下一个客户的起点更好。</p>
+<p><strong>Thrive Holdings</strong> 的案例里，OpenAI 的 FDE 和研究员与工程师、会计师一起，为 Current 旗下的会计师事务所构建了 Tax AI。pilot 期间，Tax AI 处理了 <strong>7,000 份报税表</strong>，把吞吐量提升了约 <strong>50%</strong>。其中最难的租赁物业报税，花了<strong>六周的工程与从业者评审</strong>，才把精确率与召回率做到 <strong>90%</strong>。这段工作沉淀出的可复用模式，让 Tax AI 更容易扩展到其他复杂的税务表格。现在，团队正把这套方法用到簿记、审计和 IT 支持上——建的是能通过从业者反馈和真实使用不断变好的系统。</p>
+<p>
+  <img src="/img/openai-fde-means/product-emerges.svg" alt="产品从交付里长出来：Presence 与 Tax AI">
+
+</p>
+<h2 id="五模型还差一口气时把智能缺口交给-research">五、模型还差一口气时：把智能缺口交给 Research</h2>
+<p>有时候，变强的产品能帮我们简化已经建好的东西；但有时候，是<strong>模型本身还做不到</strong>。</p>
+<p>原文的判断很清醒：如果只做今天的模型已经能做的东西，我们就不会发现 Research 下一步需要补上的那些<strong>智能缺口（intelligence gaps）</strong>。所以很多重要的 engagement，正是从这些能力边界上开始的——客户、FDE 和 Research 一起承诺把问题啃下来。</p>
+<h3 id="电信客户语音客服从-60-到-90">电信客户：语音客服，从 60% 到 90%+</h3>
+<p>这个案例的客户是一家大型电信公司。双方已经一起搭过一个客服平台，客户现在想把它扩展到语音。语音在这个客户的客服量里大约占 <strong>90%</strong>，而且语音的「兜住成本」比聊天更高，还带来一串新的技术挑战：口音、语气，以及延迟和准确率都要做到生产级。如果做成，对业务的影响会非常可观。</p>
+<p>在 scoping 阶段，模型在用来判断「能否用于生产」的关键 eval 上只拿了 <strong>60%</strong> 左右——已经顶到了当时能力的上限。在客服场景里，function calling 和 instruction following 都还需要提升。</p>
+<p>OpenAI 把这件事如实告诉了客户，并把 Research 拉了进来。分工是清楚的：FDE 和客户一起搭平台、定义模型需要做到什么；Research 负责补底层的模型能力，用一轮又一轮模型快照对照客户的要求做验证。</p>
+<p>六个月里，关键 eval 上的表现从 <strong>约 60% 升到 80%，再升到 90%+</strong>，达到了生产所需的水平。</p>
+<p>
+  <img src="/img/openai-fde-means/intelligence-gap.svg" alt="模型还差一口气时：和 Research 一起把缺口补上">
+
+</p>
+<p>最终得到的语音模型，不只服务这一家客户的部署，也支撑了其他定制的客服部署以及 Presence 的托管部署。<strong>一个客户业务里遇到的问题，帮很多客户补上了同一种能力。</strong></p>
+<p>原文强调三方各出一份力，缺一不可：客户愿意押注一个模型<strong>暂时还解不了</strong>的问题；FDE 离现场足够近，能把问题框清楚、把平台搭出来、把整件事推到终点；Research 则提升了底层的模型能力。</p>
+<p>这是「把自己变没」的另一个版本：<strong>把一个今天的模型解不了的问题，变成未来的模型可以交付的能力。</strong> 投入的回报，也不止于在某一个客户身上花掉的那些小时。</p>
+<h2 id="六去找更难的问题">六、去找更难的问题</h2>
+<p>Colin 写道，他加入 OpenAI 是为了让 AI 在日常工作里真正有用，这个念头至今仍在指引团队。他常对团队说：LLM 开发的多数场景都适用奥卡姆剃刀——<strong>最简单的方案就是最好的方案。</strong> 在一家以最前沿研究定义自己的公司、在一个被夸张宣传污染的行业里，他们想做的是<strong>可靠运行、能被一线的人依赖</strong>的东西。</p>
+<p>他给团队设定的目标很具体：每一次 engagement 都要让接下来变得更好——可能是一个更容易部署的产品，一个能处理更难任务的模型，或者下一个客户更少的定制工作。</p>
+<p>
+  <img src="/img/openai-fde-means/harder-problem.svg" alt="每次交付，都要让下一次更容易">
+
+</p>
+<p>文章最后回到开头那个问题：</p>
+<blockquote>
+<p>&ldquo;So what do we do when Codex can handle the work we spent months building?&rdquo;</p>
+<p>&ldquo;Go find the harder problem.&rdquo;</p>
+<p>当 Codex 能搞定我们花几个月建的东西时，我们做什么？——去找更难的问题。</p>
+</blockquote>
+<hr>
+<h2 id="七我的判断五条可落地的">七、我的判断：五条可落地的</h2>
+<p>（以下是我的观点，不是原文原话。）</p>
+<p><strong>第一，把「下一个团队多久能复用」写进交付验收。</strong> 原文最扎眼的一组数字不是 48% 或 22%，而是「首个部署 2 个月，第二个团队 1 天」和「去掉约 90% 定制代码」。很多团队的第一个项目也能进生产，但没人把复用成本算进目标，于是每个客户都在重复集成。「把自己变没」不是情怀，是可以量化的验收项：如果下一个团队要重做一半，这次交付只能算完成了一半。</p>
+<p><strong>第二，先要结果，不等于反平台，而是给平台验证过的原料。</strong> 先在生产里证明价值、看清哪些能力真正被依赖，再让产品接管其中可复用的部分——OpenAI 和 Anthropic 在这一点上方向一致。<a href="/2026/12/14/anthropic-idea-to-agent-playbook/">Anthropic FDE 的 Agent 落地剧本</a>里也提到，首次构建时平台组件通常和用例一起设计，之后同一个业务单元的新 agent 都建在它之上。反过来，先造一个没有真实用例喂养的通用平台，通常最贵。</p>
+<p><strong>第三，遇到模型边界时，把缺口「定义清楚带上去」，而不是把需求悄悄降低。</strong> 电信语音案例里最重要的动作，是在 60% 的时候坦诚告诉客户「模型在这里顶到了上限」，再把 function calling、instruction following 这些缺口变成 Research 能处理的问题。对企业里的 FDE 角色来说，这意味着对内也要有一条通向平台/模型团队的通道：把一线卡点转成可验证的 eval 需求。</p>
+<p><strong>第四，用可验证的指标替代 demo 说服力。</strong> 半导体案例里的三个数字（48% 时间、22% 性能、数周到数小时）和 Tax AI 的（7,000 份、+50%、6 周 90%）都是客户本身在乎的结果。它们既回答了「能不能在生产里站得住」，也在下一个团队犹豫时充当最有说服力的凭证。交付时如果拿不出这种口径的数字，说明还没走到「结果」那一步。</p>
+<p><strong>第五，「学行业」是 FDE 的硬责任，团队要按混编来搭。</strong> 芯片团队里有人入职几天就进场，靠嵌入、自学和共建 eval 补上行业理解；生命科学团队则直接带进科学背景。原文那句「不需要第一天就懂，但学会是责任」背后有个组织含义：招聘时既要有能快速学新领域的人，也要有能把信任带上谈判桌的领域专家，二者缺一不可。</p>
+<p>如果只留一句话：<strong>FDE 的价值不在于替客户多建了几个应用，而在于每次交付之后，下一个客户不再需要为同类问题再找一个 FDE——然后团队就可以去找更难的问题。</strong></p>
+<hr>
+<p><strong>参考资料</strong></p>
+<ul>
+<li><a href="https://openai.com/index/forward-deployed-engineering-means/">What FDE means at OpenAI（原文，OpenAI，2026-10-22）</a></li>
+<li><a href="https://openai.com/index/john-deere-justin-rose/">John Deere 案例</a></li>
+<li><a href="https://openai.com/index/introducing-openai-presence/">Introducing OpenAI Presence</a></li>
+<li><a href="https://github.com/openai/swarm">Swarm（GitHub）</a></li>
+<li><a href="https://openai.com/index/introducing-the-agents-api/">Introducing the Agents API</a></li>
+<li><a href="https://openai.com/index/building-self-improving-tax-agents-with-codex/">Building self-improving tax agents with Codex（Thrive Holdings）</a></li>
+<li><a href="/2026/12/14/anthropic-idea-to-agent-playbook/">从想法到生产：Anthropic FDE 的 Agent 落地剧本</a></li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/12/14/unhobbling-agent-harnesses/" data-toggle="tooltip" data-placement="top" title="解开 agent 的缰绳：Anthropic 总结的 harness 反模式">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                    <li class="next">
+                        <a href="/2026/12/18/ai-native-sdlc-where-to-start/" data-toggle="tooltip" data-placement="top" title="通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它">Next
+                            Post &rarr;</a>
+                    </li>
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/agent-harness" title="agent harness">
+                            agent harness
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/codex" title="codex">
+                            codex
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/eval" title="eval">
+                            eval
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/sdlc" title="sdlc">
+                            sdlc
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F" title="代码质量">
+                            代码质量
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%89%E5%85%A8" title="安全">
+                            安全
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5" title="工程实践">
+                            工程实践
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B" title="软件工程">
+                            软件工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>

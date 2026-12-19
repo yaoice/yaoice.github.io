@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="每个回答现造一个界面：OpenAI Intelligent UI 架构深度拆解" />
+    <meta property="og:title" content="每个回答现造一个界面：OpenAI Intelligent UI 架构深度拆解" />
+    <meta property="twitter:title" content="每个回答现造一个界面：OpenAI Intelligent UI 架构深度拆解" />
+    
+
+    
+    <meta name="description" content="OpenAI 在 2026 年 12 月 18 日公开了 ChatGPT 的 Intelligent UI 响应系统：它放弃内联 HTML 与预置卡片，用 Markdown&#43;JSX&#43;JavaScript 让模型为每个回答现写界面，并新增服务端编译器、隔离沙箱运行时和平台原生渲染器。本文拆解三种旧方案为何不够、新格式的粒度取舍、渲染链路与安全边界，以及编译器、运行时、渲染器进入关键路径后 CPU 成本如何从翻倍压到低个位数百分比，最后给出 5 条可迁移的判断。含八张 SVG 图。">
+    <meta property="og:description" content="OpenAI 在 2026 年 12 月 18 日公开了 ChatGPT 的 Intelligent UI 响应系统：它放弃内联 HTML 与预置卡片，用 Markdown&#43;JSX&#43;JavaScript 让模型为每个回答现写界面，并新增服务端编译器、隔离沙箱运行时和平台原生渲染器。本文拆解三种旧方案为何不够、新格式的粒度取舍、渲染链路与安全边界，以及编译器、运行时、渲染器进入关键路径后 CPU 成本如何从翻倍压到低个位数百分比，最后给出 5 条可迁移的判断。含八张 SVG 图。" />
+    <meta property="twitter:description" content="OpenAI 在 2026 年 12 月 18 日公开了 ChatGPT 的 Intelligent UI 响应系统：它放弃内联 HTML 与预置卡片，用 Markdown&#43;JSX&#43;JavaScript 让模型为每个回答现写界面，并新增服务端编译器、隔离沙箱运行时和平台原生渲染器。本文拆解三种旧方案为何不够、新格式的粒度取舍、渲染链路与安全边界，以及编译器、运行时、渲染器进入关键路径后 CPU 成本如何从翻倍压到低个位数百分比，最后给出 5 条可迁移的判断。含八张 SVG 图。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>每个回答现造一个界面：OpenAI Intelligent UI 架构深度拆解 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/12/19/openai-intelligent-ui/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/openai" title="OpenAI">
+                            OpenAI
+                        </a>
+                        
+                        <a class="tag" href="/tags/chatgpt" title="ChatGPT">
+                            ChatGPT
+                        </a>
+                        
+                        <a class="tag" href="/tags/intelligent-ui" title="Intelligent UI">
+                            Intelligent UI
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E7%94%9F%E6%88%90%E5%BC%8F-ui" title="生成式 UI">
+                            生成式 UI
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E5%89%8D%E7%AB%AF%E6%9E%B6%E6%9E%84" title="前端架构">
+                            前端架构
+                        </a>
+                        
+                        <a class="tag" href="/tags/ai-%E4%BA%A7%E5%93%81" title="AI 产品">
+                            AI 产品
+                        </a>
+                        
+                    </div>
+                    <h1>每个回答现造一个界面：OpenAI Intelligent UI 架构深度拆解</h1>
+                    <h2 class="subheading">从 Markdown 到 Markdown&#43;JSX&#43;JS，从预置卡片到服务端编译器、沙箱运行时与原生渲染器</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Saturday, December 19, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一文本之外回答格式本身成了瓶颈">一、文本之外：回答格式本身成了瓶颈</h2>
+<p>2026 年 12 月 18 日，OpenAI 工程团队发了一篇《How we built Intelligent UI in ChatGPT》，作者是 Andrew Chen 和 Ethan Kay（Members of Technical Staff）。文章开头给了一个很具体的观察：过去四年，模型回答问题、把事情办成的能力提升了很多，但大多数时候还是以文本交付——<strong>到最后，回答格式本身成了发挥模型价值的上限。</strong></p>
+<p>原文举了两个例子：一个模型理解了某个难懂的概念，它应该能画一张图让人豁然开朗；一个模型理解了你想做什么，它应该能搭一个工具帮你动手。但 Markdown 里的文字做不到这些。</p>
+<p>OpenAI 给出的答案叫 <strong>Intelligent UI</strong>：让 ChatGPT 用一个<strong>为该回答专门设计的界面</strong>来回答问题。支撑这个格式，团队在 ChatGPT 的响应栈里新增了三个组件——<strong>服务端编译器（server-side compiler）、客户端运行时（client runtime）和平台原生渲染器（platform-native renderers）</strong>。原文称，这是 ChatGPT 响应系统自最初上线以来最大规模的更新之一。</p>
+<p>从原文的示例能看出这套系统想覆盖的界面跨度有多大：一份可以交互的腕表尺寸图解、一个能拖动日期看日落方位变化的模拟器（旧金山湾沿岸一年约移动 60°，6 月 21 日日落方位约 300°）、同一段文案的 diff 视图、用左右手示范 3 对 2 节奏的拍手教程，以及把 3 个贝果的配方换算成 7 个的表格——都是模型在回答里现场拼出来的界面。</p>
+<blockquote>
+<p><strong>封面图提示词</strong>：极简技术信息图风格，浅灰底色（<code>#f8fafc</code>），居中标题「每个回答，现造一个界面」，副标题标注原文出处与日期；中间从左到右一条四段链路：模型输出（Markdown+JSX+JavaScript）→ 服务端编译器 → 客户端沙箱运行时 → 平台原生渲染器，箭头相连；下方三张并排的白色圆角卡片分别写「HTML 的表达力」「预置卡片的精致」「聊天级的速度」及一行小字；底部浅灰横条写三者兼得；整体扁平化、无渐变、低饱和度，仅用蓝、紫、绿三种语义色，线条干净，留白充足，16:9 横构图。</p>
+</blockquote>
+<p>
+  <img src="/img/openai-intelligent-ui/cover.svg" alt="每个回答，现造一个界面：OpenAI Intelligent UI">
+
+</p>
+<h2 id="二为什么-markdown内联-html-和预置卡片都不够">二、为什么 Markdown、内联 HTML 和预置卡片都不够</h2>
+<p>原文没有直接从新格式讲起，而是先复盘了 ChatGPT 用过的三种响应形态——它们的取舍，决定了 Intelligent UI 必须同时满足哪些条件。</p>
+<p><strong>Markdown</strong> 是 ChatGPT 最初几年的默认格式。它的好处很实在：紧凑、省 token，语法简单到可以一边流式接收一边渐进渲染，而且预训练数据里到处都是 Markdown，模型本来就会写。但它的边界也很清楚：<strong>只支持纯文本和表格、标题这类基础格式</strong>，做不了可视化和交互。OpenAI 很早就意识到，即使模型答得不错，纯文本有时还是让人难以理解信息，或者难以拿去使用。</p>
+<p><strong>内联 HTML</strong> 是第一个尝试：让模型直接在回答里写 HTML。模型同样本来就会写，浏览器和移动端 WebView 也能直接显示，产品代码几乎不用改。他们甚至真的上线过这个版本。但它有两个致命限制：</p>
+<ul>
+<li><strong>生成太慢。</strong> 哪怕很小的交互体验，也要用大量 token 去描述布局、样式和行为。所以 HTML 只被保留给那些「用户可以先去忙别的、过一会儿回来看结果」的请求。</li>
+<li><strong>移动端要靠 WebView 渲染。</strong> 这带来性能问题——同时打开多个 WebView 时应用有时会崩溃；而且即使界面看起来是对的，它也像嵌入在对话里的一个网页，<strong>HTML 和 ChatGPT 其余部分之间的接缝非常明显</strong>。</li>
+</ul>
+<p>原文对 HTML 的评价很公允：做一次性小应用、建站、甚至某些内联图表，它都很出色；但把它放进<strong>每一次回答</strong>的路径里，太慢、也太别扭。</p>
+<p><strong>预置答案卡片</strong> 是另一条路：团队提前设计和构建卡片，决定它能展示什么、长什么样。对天气、股价走势这类格式可预测的请求，卡片又快又美——模型只要用几个 token 指定参数，客户端就能渲染出精致的原生界面。问题在于<strong>需求只要稍微变一点，卡片就可能不好用</strong>：预置的天气卡片展示一个地点的预报；如果有人想比较两个城市的天气，ChatGPT 只能把同一张卡片显示两次，却没法把两份预报并排放。为每一种新请求都去设计、构建、测试一张卡片并不划算；而 ChatGPT 每天要处理<strong>数十亿条消息</strong>，请求的多样性和范围远远超出能提前预判和构建的极限。就算真的（也许是用 agent）把所有卡片都造出来，模型也还需要多做一层工作：判断这个请求值不值得用卡片，以及该用哪一张。</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>表达力</th>
+<th>响应速度</th>
+<th>原生触感</th>
+<th>主要问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Markdown</td>
+<td>有限，文本与基础格式</td>
+<td>快</td>
+<td>文本渲染</td>
+<td>做不了可视化与交互</td>
+</tr>
+<tr>
+<td>内联 HTML</td>
+<td>强</td>
+<td>慢，生成成本高</td>
+<td>弱，WebView 有割裂感</td>
+<td>移动端性能差，不适合放进每次回答</td>
+</tr>
+<tr>
+<td>预置卡片</td>
+<td>取决于预先设计</td>
+<td>快</td>
+<td>强</td>
+<td>需求稍变就失效，覆盖不了长尾</td>
+</tr>
+</tbody>
+</table>
+<p>
+  <img src="/img/openai-intelligent-ui/three-approaches.svg" alt="三种旧方案，各自卡在哪">
+
+</p>
+<p>这三种尝试帮团队理清了他们真正想要的 ChatGPT 回答：</p>
+<ol>
+<li><strong>HTML 的表达力</strong>——能为每个回答创建合适的界面；</li>
+<li><strong>答案卡片的精致感</strong>——即使是没预想过的界面，在每个平台上也像 ChatGPT 原生的一部分；</li>
+<li><strong>日常聊天的响应速度</strong>——用用户已经习惯的速度给出丰富回答。</li>
+</ol>
+<p>Intelligent UI 的赌注就是三样全都要：保留 HTML 的能力，同时在每个平台上又快又精致，像它本来就属于 ChatGPT。</p>
+<h2 id="三新响应格式markdown--jsx--javascript">三、新响应格式：Markdown + JSX + JavaScript</h2>
+<p>Intelligent UI 的响应格式看起来像 MDX，但组件来自 OpenAI 自己的组件库：<strong>Markdown 负责文本，JSX 负责界面结构，JavaScript 负责状态与交互。</strong> 原文给出的最小响应可以只有三层：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-jsx" data-lang="jsx"><span style="display:flex;"><span><span style="color:#6272a4">// Markdown
+</span></span></span><span style="display:flex;"><span><span style="color:#6272a4"></span>## Bake sale
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#6272a4">// JavaScript
+</span></span></span><span style="display:flex;"><span><span style="color:#6272a4"></span><span style="color:#ff79c6">const</span> [n, setN] <span style="color:#ff79c6">=</span> useState(<span style="color:#bd93f9">10</span>);
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#6272a4">// JSX
+</span></span></span><span style="display:flex;"><span><span style="color:#6272a4"></span>${n <span style="color:#ff79c6">*</span> <span style="color:#bd93f9">2</span>} raised
+</span></span><span style="display:flex;"><span>&lt;<span style="color:#ff79c6">button</span> <span style="color:#50fa7b">onClick</span><span style="color:#ff79c6">=</span>{() =&gt; setN(n <span style="color:#ff79c6">+</span> <span style="color:#bd93f9">1</span>)}&gt;Sell a cookie&lt;/<span style="color:#ff79c6">button</span>&gt;
+</span></span></code></pre></div><p>这段很小的响应渲染出来就是「Bake sale / $20 raised / Sell a cookie」的计数器，点按钮数字就加 2。关键在于它用的是一组<strong>低层原语组件（low-level primitive components）</strong>：没有 HTML 的 <code>div</code> 和 <code>span</code>，取而代之的是 OpenAI 自己创建的 <code>box</code>、<code>text</code> 这类组件。组件粒度是个重要决策——<strong>低层到足以让模型拼出没预想过的界面，又抽象到不必每次都重造一套完整 UI 系统的每个细节</strong>。交互同样如此：模型写的是带有 React 常见概念的 JavaScript——state、绑定、回调——但需要的是功能完整、状态原语足够强、同时对各个平台都安全的一门语言。</p>
+<h3 id="把训练预算花在品味与判断上">把训练预算花在品味与判断上</h3>
+<p>选这套语法最重要的理由是熟悉：Markdown、JSX、JavaScript 都是模型预训练时已经掌握的东西。这样每个模型为 Intelligent UI 训练时都能复用已有知识，团队的时间就能花在<strong>教模型品味和判断</strong>上，而不是教一门新语法。原文说他们试过很多方案，包括更专门定制的语言，最后仍然大量押注现有标准，只在安全或延迟有要求的地方做谨慎偏离。</p>
+<h3 id="组件默认值替模型省掉决策">组件默认值替模型省掉决策</h3>
+<p>视觉上的一致性一部分来自后训练，但更多的是<strong>写进了组件的默认值</strong>：每个组件在<strong>不设置任何属性</strong>时都必须好看，单独看好看，和其他组件组合也要好看。</p>
+<p>原文解释得很有画面感：工程师做一个界面，可以先跑起来、发现间距不对、上线前修掉；通过工具循环构建产物的模型也可以这样做。但<strong>日常的 ChatGPT 回答几秒内就开始流式输出，用户会看着界面被一笔一笔写出来</strong>——没有反复调试的机会。组件默认提供的布局、样式和行为越多，模型在<strong>一次生成</strong>里要猜对的决策就越少，要花在细节上的 token 也越少。</p>
+<h3 id="省下的-token-花在刀刃上">省下的 token 花在刀刃上</h3>
+<p>延迟和算力成本都随模型生成的 token 数增长，所以格式必须同时替用户和基础设施省 token。Markdown 和组件默认值在这里都有双重作用：Markdown 本身 token 效率高，模型又熟悉；强默认值既保证 UI 风格，又减少搭建界面的 token。<strong>在这些地方省下来的 token，才能花在真正独特的地方——布局和交互上</strong>，同时让更常见的回答和布局保持快速。</p>
+<h3 id="不完整时也能用">不完整时也能用</h3>
+<p>为了保持可流式，编译器会自动补全 JSX 标签和 Markdown，让内容可以分块送达；组件和布局在只写了一半时也能先渲染出来。</p>
+<p>更关键的是交互时机。在模型写的 HTML 回答里，交互往往要等到响应末尾的 JavaScript 写完，用户在此之前只能等。Intelligent UI 让模型在 JavaScript 代码块前后写特殊分隔符，于是模型可以在<strong>某个控件出现之前，先写下它所需的最小代码</strong>——用户能在回答其余部分还在流式到达时，就先和这一部分交互。</p>
+<p>
+  <img src="/img/openai-intelligent-ui/response-format.svg" alt="新响应格式：Markdown &#43; JSX &#43; JavaScript">
+
+</p>
+<p>
+  <img src="/img/openai-intelligent-ui/streaming-interaction.svg" alt="流式交互：控件什么时候才能用">
+
+</p>
+<h3 id="html-作为逃生舱">HTML 作为逃生舱</h3>
+<p>有些回答需要格式之外的能力：一个复杂的游戏可能需要功能完整的 3D 库，一个和弦探索器可能受益于 Web Audio API。对这类情况，Intelligent UI 允许模型内联写 HTML，并注入 ChatGPT 的共享样式，让它看起来仍然是同一个回答的一部分。</p>
+<h2 id="四回答如何被渲染编译器沙箱运行时与原生渲染器">四、回答如何被渲染：编译器、沙箱运行时与原生渲染器</h2>
+<p>到这里，格式问题解决了「模型可以写什么」。接下来的问题是「这些代码在哪里跑、怎么变成用户看到的界面」。Intelligent UI 在响应栈里加了三个组件：</p>
+<ul>
+<li><strong>服务端编译器</strong>：把模型的响应编译成一段 JavaScript 程序；</li>
+<li><strong>客户端运行时</strong>：执行这段程序，处理用户交互；</li>
+<li><strong>平台原生渲染器</strong>：把程序的输出变成用户看到和操作的界面。</li>
+</ul>
+<p>
+  <img src="/img/openai-intelligent-ui/response-stack.svg" alt="一次回答的渲染链路：编译器 → 沙箱运行时 → 原生渲染器">
+
+</p>
+<h3 id="服务端编译器边收-token-边编译">服务端编译器：边收 token 边编译</h3>
+<p>服务端会把模型的响应编译成一段能跑在各端客户端上的 JavaScript 程序。编译发生在服务端，有两个直接好处：</p>
+<ol>
+<li><strong>更快出画面。</strong> 一个 JSX 起始标签一写完，编译器就自动补上一个隐式结束标签，客户端可以在模型还在写子节点时就先把组件显示出来。</li>
+<li><strong>更早启动异步工作。</strong> 比如模型想在回答里放一张埃菲尔铁塔的图片，它可以在图片该出现的位置写一个搜索查询；<strong>这个标签一写完</strong>，服务端就开始图片搜索，同时模型继续写后面的内容，结果就绪后再补进原位。</li>
+</ol>
+<h3 id="客户端运行时沙箱里执行流式里保状态">客户端运行时：沙箱里执行，流式里保状态</h3>
+<p>每个客户端都带一个 JavaScript 运行时，负责执行编译后的程序、维护这个回答的本地状态、处理用户交互。当程序或状态变化时，运行时里一个<strong>自定义 reconciler</strong> 会算出界面的哪些部分变了，再把更新交给渲染器去画。</p>
+<p>这段代码是模型写的，所以必须放在<strong>隔离沙箱</strong>里跑：如果直接跑在 <code>chatgpt.com</code> 页面上，它就拥有页面本身的权限，包括修改自己回答之外的内容。代码在沙箱里执行，通过运行时把安全的 UI 更新发给渲染器，由渲染器作用到回答上；代码能执行的动作，也只限于一个<strong>受限 API</strong>。</p>
+<p>还有一个完全由流式带来的细节：模型在流式吐出程序时，用户可能已经在操作界面了。例如用户拖动了一个滑块，回答还在继续生成——新一版程序不能让滑块弹回初始值。运行时的做法是<strong>在更新之间保留组件身份和状态</strong>，让滑块停在用户放下的地方，而界面的其余部分继续到达。</p>
+<h3 id="平台原生渲染器同一个回答各端原生呈现">平台原生渲染器：同一个回答，各端原生呈现</h3>
+<p>ChatGPT 的大多数对话从移动端开始，用户对回答的精致程度有很高期待。所以移动端客户端上，这些组件会被渲染为<strong>原生视图</strong>，以便无缝接入平台的手势、动画、导航模式、浮层、地图、图片查看器以及其他系统级体验。每个客户端接收运行时的更新，直接在对话里渲染出界面。</p>
+<p>
+  <img src="/img/openai-intelligent-ui/sandbox-boundary.svg" alt="让模型写代码，就要给它划好边界">
+
+</p>
+<h3 id="新的能力面新的安全边界">新的能力面，新的安全边界</h3>
+<p>通过运行时和渲染器执行模型写的代码，也带来了必须防守的新安全边界。举个例子：如果允许运行时里的模型代码发起 <code>fetch</code>，模型就可能把数据发到 ChatGPT 之外。为了加固系统，OpenAI 让 <strong>Daybreak 加持的模型</strong>参与大规模自动化红队演练，其中就包括<strong>尝试把合成数据送到他们自己控制的蜜罐端点</strong>；每一条成功路径随后都被加固，直到最强的模型也无法再成功。原文称，凭借模型自身的网络防御能力和持续投入，Intelligent UI 已经成为他们测试最多的代码库之一——尽管它的能力面更大了。</p>
+<h3 id="用-codex-把关键路径上的-cpu-成本打下来">用 Codex 把关键路径上的 CPU 成本打下来</h3>
+<p>把编译器、运行时和渲染器放进每一个 ChatGPT 请求的关键路径，代价很直接。原文给了一个不太好看的早期数字：<strong>压测时一旦打开它们，尝试过的每个负载的服务端 CPU 用量都翻倍以上。</strong></p>
+<p>OpenAI 用 Codex 来处理这件事：<strong>Codex agents 并行地给响应栈的不同部分做 profiling</strong>，工程师们在几天内落地了数十项、有时相当细微的优化。到发布时，<strong>增量 CPU 成本被降到低个位数百分比。</strong></p>
+<p>
+  <img src="/img/openai-intelligent-ui/cpu-optimization.svg" alt="把新组件塞进关键路径：CPU 成本从翻倍到低个位数">
+
+</p>
+<h2 id="五软件适应人而不是反过来">五、软件适应人，而不是反过来</h2>
+<p>Intelligent UI 打开的可能性，是<strong>软件在当下适应用户</strong>：ChatGPT 可以生成针对每个用户、针对手头任务定制的界面，并响应用户选择的交互方式——文本、语音或触摸。</p>
+<p>这也在改变 OpenAI 做产品的方式。过去，团队设计、构建并打磨一组界面，让模型从中选择；有了 Intelligent UI，<strong>模型在理解你想做什么之后，可以自己设计界面</strong>。这改变了产品投入的方向：现在他们构建和塑造的是<strong>生成界面的系统</strong>，教模型好的设计与工程原则，让模型能把这些原则用在他们从未预想过的场景里。</p>
+<p>文章最后展望：模型变强，它们生成的界面也会跟着变好；随时间推移，模型会发现比人工设计更个性化、更有效的沟通方式。原文把 Intelligent UI 称作<strong>通往 AGI 的界面</strong>的第一步——让 ChatGPT 更好地表达模型智能的全部广度。</p>
+<h2 id="六我的判断五条可迁移的">六、我的判断：五条可迁移的</h2>
+<p>（以下是我的观点，不是原文原话。）</p>
+<p>
+  <img src="/img/openai-intelligent-ui/takeaways.svg" alt="带走五条：可迁移到自研 AI 产品的判断">
+
+</p>
+<p><strong>第一，选择格式时，先看模型是不是「已经会」。</strong> Markdown、JSX、JavaScript 能成为最终答案，不是因为它们完美，而是因为模型在预训练里已经掌握它们，训练预算可以全部花在品味和判断上。我们自研生成式 UI 时常常忍不住发明一套更「干净」的领域语言，代价是既要教模型语法，又要为它维护工具链；只在安全或延迟要求必须偏离时才偏离现有标准，是更划算的顺序。</p>
+<p><strong>第二，把组件默认值当作产品能力来设计。</strong> 「不设任何属性也好看」听起来像设计系统里的老话，但在 Intelligent UI 里它是一条性能与体验约束：回答几秒内开始流式输出，模型只有一次机会，默认值直接决定它要做多少布局决策、要花多少 token。对自研 AI 界面来说，组件库的默认样式好不好看、组不组合得好，直接影响输出稳定性，而不只是视觉规范问题。</p>
+<p><strong>第三，流式渲染要覆盖「程序 + 状态」，不只是文本追加。</strong> Intelligent UI 给了三个可以照着抄的机制：起始标签完成即补隐式结束标签，让组件先出现；标签一完成就并行启动服务端异步工作（如图片搜索），结果就绪再回填；跨程序版本保留组件身份与 state，让用户在流式过程中操作也不被打断。第三点最容易被忽略——如果每次增量更新都重建组件，滑块和输入框会在用户手底下不停弹回。</p>
+<p><strong>第四，让模型写代码，就默认它会把数据往外发。</strong> 沙箱不是可选项，而是表达力的入场费：隔离运行时、受限 API、宿主桥接、控制外部权限，再叠加自动化红队和蜜罐演练。原文里「模型被诱导把合成数据送到蜜罐端点」这个测试设计值得借鉴——安全演练要模拟的是真实能力，而不是静态规则检查。</p>
+<p><strong>第五，任何进入每次请求关键路径的新组件，都要按工程指标优化到底。</strong> 编译器、运行时、渲染器上线前让服务端 CPU 翻倍以上，这不是「AI 功能可以接受的代价」，而是必须在发布前解决的问题。Codex agents 并行 profiling 加数十项细微优化，把增量压到低个位数百分比——当自己的 AI 产品增加运行时开销时，这条曲线就是目标。</p>
+<p>如果只留一句话：<strong>Intelligent UI 的意义不只是让回答里多出图表和滑块，而是 OpenAI 开始把「界面生成」当成一个系统来造——格式、编译器、沙箱运行时、原生渲染器和模型判断力，缺一不可；产品团队的投入也从「设计界面」转向「教模型如何设计界面」。</strong></p>
+<hr>
+<p><strong>参考资料</strong></p>
+<ul>
+<li><a href="https://openai.com/index/how-we-built-intelligent-ui/">How we built Intelligent UI in ChatGPT（原文，OpenAI，2026-12-18）</a></li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/12/18/how-teams-evaluate-new-models/" data-toggle="tooltip" data-placement="top" title="别只看 benchmark：六支团队评估新模型的四条实战原则">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/agent-harness" title="agent harness">
+                            agent harness
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/codex" title="codex">
+                            codex
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/eval" title="eval">
+                            eval
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/sdlc" title="sdlc">
+                            sdlc
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F" title="代码质量">
+                            代码质量
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%89%E5%85%A8" title="安全">
+                            安全
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5" title="工程实践">
+                            工程实践
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B" title="软件工程">
+                            软件工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>

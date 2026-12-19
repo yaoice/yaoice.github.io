@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它" />
+    <meta property="og:title" content="通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它" />
+    <meta property="twitter:title" content="通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它" />
+    
+
+    
+    <meta name="description" content="Anthropic 于 2026 年 12 月 17 日发布《The path to an AI-native SDLC: where and how to start》，回答企业最常问的问题：AI-native SDLC 到底从哪里开始。本文拆解六项前置条件，以及「对齐目标、找到瓶颈、用一个团队修掉瓶颈」三步路径，梳理 Plan/Design/Build/Test/Deploy/Maintain 六阶段的 Crawl/Walk/Run 演进，结合 Stripe、Claude Code 团队、Intercom、Block、Salesforce 等案例与原文数据，并在末尾给出明确标注为作者观点的落地判断。含十二张 SVG 图。">
+    <meta property="og:description" content="Anthropic 于 2026 年 12 月 17 日发布《The path to an AI-native SDLC: where and how to start》，回答企业最常问的问题：AI-native SDLC 到底从哪里开始。本文拆解六项前置条件，以及「对齐目标、找到瓶颈、用一个团队修掉瓶颈」三步路径，梳理 Plan/Design/Build/Test/Deploy/Maintain 六阶段的 Crawl/Walk/Run 演进，结合 Stripe、Claude Code 团队、Intercom、Block、Salesforce 等案例与原文数据，并在末尾给出明确标注为作者观点的落地判断。含十二张 SVG 图。" />
+    <meta property="twitter:description" content="Anthropic 于 2026 年 12 月 17 日发布《The path to an AI-native SDLC: where and how to start》，回答企业最常问的问题：AI-native SDLC 到底从哪里开始。本文拆解六项前置条件，以及「对齐目标、找到瓶颈、用一个团队修掉瓶颈」三步路径，梳理 Plan/Design/Build/Test/Deploy/Maintain 六阶段的 Crawl/Walk/Run 演进，结合 Stripe、Claude Code 团队、Intercom、Block、Salesforce 等案例与原文数据，并在末尾给出明确标注为作者观点的落地判断。含十二张 SVG 图。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/12/18/ai-native-sdlc-where-to-start/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/ai-agent" title="AI Agent">
+                            AI Agent
+                        </a>
+                        
+                        <a class="tag" href="/tags/claude-code" title="Claude Code">
+                            Claude Code
+                        </a>
+                        
+                        <a class="tag" href="/tags/anthropic" title="Anthropic">
+                            Anthropic
+                        </a>
+                        
+                        <a class="tag" href="/tags/sdlc" title="SDLC">
+                            SDLC
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                    </div>
+                    <h1>通往 AI-native SDLC 的路径：先找最长等待，再用一个团队修掉它</h1>
+                    <h2 class="subheading">六项前置条件、三步起步路径、六阶段 Crawl/Walk/Run 演进，以及那个必然到来的新瓶颈</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Friday, December 18, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一为什么只加速一环不够">一、为什么「只加速一环」不够</h2>
+<p>2026 年 8 月，Anthropic 发布了一篇很长的 <a href="https://claude.com/resources/articles/the-ai-native-sdlc-playbook">The AI-Native SDLC playbook</a>，讲的是终态蓝图：当 plan、design、build、test、deploy、maintain 每一个阶段都被 AI 充分使能之后，企业软件开发生命周期是什么样子；以及<strong>一个阶段加速之后，不能被另一个阶段卡住瓶颈</strong>。站内有同主题的深度解读：<a href="/post/2026-08-27-ai%E5%8E%9F%E7%94%9Fsdlc%E5%89%A7%E6%9C%AC%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB/">AI 原生 SDLC 剧本深度解读：当代码不再是瓶颈，流程才是</a>。</p>
+<p>2026 年 12 月 17 日，Claude Code 团队的 Louis Claxton、Reshmi Krishna、Bernard Park 又发了一篇续作：<a href="https://claude.com/resources/articles/the-path-to-an-ai-native-sdlc-where-and-how-to-start">The path to an AI-native SDLC: where and how to start</a>。原文说，之所以要再写一篇，是因为两件事：</p>
+<ol>
+<li>他们接触到了更多成熟度、技术债、预算和组织结构各不相同的团队；</li>
+<li>Anthropic 发布了 <a href="https://claude.com/product/claude-ship">Claude Ship</a> 并对 <a href="https://claude.com/product/claude-security">Claude Security</a> 做了重要更新，让从 build 到 maintain 的流程有了更多可选的工具。</li>
+</ol>
+<p>原 playbook 和免费的 Claude Academy 课程仍然是理解终态的最佳入口；这篇新文回答的是技术负责人和业务负责人最常问的问题：<strong>「how do we get started?」——我们到底从哪里开始？</strong></p>
+<p>原文的一句话概括了整篇文章的方法论：</p>
+<blockquote>
+<p>&ldquo;You don&rsquo;t have to change everything at once. Find the stage where work waits the longest, fix it with one team, then move to the next one.&rdquo;</p>
+<p>你不必一次改完所有东西。找到工作等待最久的那一站，用一个团队修掉它，然后走向下一站。</p>
+</blockquote>
+<blockquote>
+<p><strong>封面图提示词</strong>：极简技术信息图风格，浅灰底色（<code>#f8fafc</code>），横向六段流水线依次为 Plan、Design、Build、Test、Deploy、Maintain；Build 用蓝色（<code>#3b82f6</code>）高亮标注「已提速」，Deploy 用琥珀色（<code>#f59e0b</code>）高亮并写着「工作堆这里」，下方注明积压转移到评审 / 测试 / 发布；再下方三张白色圆角卡片分别写 Step 1 对齐目标、Step 2 找到瓶颈、Step 3 用一个团队修掉；底部一条灰蓝横条写着「不用一次改完所有环节」；整体扁平化、无渐变、低饱和度，仅用蓝、绿、琥珀三种语义色，线条干净，留白充足，16:9 横构图。</p>
+</blockquote>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/cover.svg" alt="通往 AI-native SDLC：只加速一环还不够">
+
+</p>
+<p>原文开头的判断值得贴在团队墙上：</p>
+<blockquote>
+<p><strong>&ldquo;Speeding up one stage isn&rsquo;t enough. AI-assisted coding gets more work moving, but it backs up at code review and release evidence.&rdquo;</strong></p>
+<p>加速一个阶段是不够的。AI 辅助编码让更多工作动了起来，但它们会堵在代码评审和发布证据上。</p>
+</blockquote>
+<p>所以这篇文章不讲「终态长什么样」，而是讲<strong>起步的门槛和顺序</strong>：六项前置条件、三个步骤，以及修完之后一定会遇到的下一件事——一个新的瓶颈。</p>
+<h2 id="二开始之前六项前置条件">二、开始之前：六项前置条件</h2>
+<p>原文给了一个很明确的进入标准：<strong>下面这些陈述，至少对一个团队成立时，你就准备好进入 Step 1 了。</strong>（You are ready for Step 1 when these statements are true for at least one team.）</p>
+<p><strong>1. 团队每周都在真实工作上用 Claude Code。</strong> 换句话说，先从 <strong>build 阶段</strong>开始。如果这是第一次 rollout，先把 setup 做简单：Stripe 把 Claude Code 铺到 <strong>1,370 名工程师</strong>时，用的是零配置方案，在每台开发机上开箱即用。</p>
+<p><strong>2. Agent 能读、能查你们的代码库与工单系统。</strong> 从一个「更容易让 Claude 在完整上下文中行动」的仓库开始：修正并合入一份仓库地图（repo map），配一份简短、共享的 <code>CLAUDE.md</code>。所有会话要可追踪，这样才能产出用于后续迭代的 eval；Claude 也应该能连上编码团队在用的工具——内部工具或第三方插件都可以。此外要检查功能与现有技术栈的兼容性：比如 Code Review 属于 Claude Ship，需要 GitHub 仓库与 Claude Team 或 Enterprise 计划；Claude Ship 不支持 Zero Data Retention、HIPAA 配置或客户托管加密密钥。还要确认团队是直接使用 Claude 还是通过云厂商使用、哪些内容必须留在内网——有些功能依赖供应商，要在选工具之前决定。</p>
+<p><strong>3. Claude Code 会话把遥测导出到你已经在监控的系统。</strong> 你要能按团队看到用量、成本和工具失败。这些数据既帮你识别瓶颈、构建业务案例，也能快速发现技术问题。</p>
+<p><strong>4. 在给 Agent 更多自治之前，先给它们划好边界。</strong> Claude Code 的沙箱限制 shell 命令能往哪里写、能访问哪些站点。在 Anthropic 自己的使用中，沙箱把权限提示减少了 <strong>84%</strong>；工程师在远程虚拟机（VM）上写代码，Agent 只能访问一份经过批准的目的地清单。原文把详细实践指向《<a href="/2026/12/07/enterprise-securing-coding-agents/">企业级 coding agent 安全指南</a>》。</p>
+<p><strong>5. 技术环境为成功做好准备。</strong> 测试和构建能用一条命令跑完，Claude 才能检查自己的工作。任何你反复手工做的代码检查，把它做成一个 <strong>verification skill</strong>。Claude 至少要能通过团队设计的工具（比如 MCP server）查询一个内部系统，获得关于你们的技术栈、公司和领域的内部知识。</p>
+<p><strong>6. 有一个真正负责的人（DRI）。</strong> 由一个 DRI 或具体团队拥有 rollout，并且有一位资深 leader 同意担任整个计划的 champion。</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/prerequisites.svg" alt="开始之前：六项前置条件（至少对一个团队成立）">
+
+</p>
+<p>这六条里最容易被跳过的是第 3、4、5 条：没有遥测，你根本不知道瓶颈在哪；没有边界，你不敢给 Agent 更多自治；没有「一条命令跑通」的测试和构建，Claude 就无法自证正确，每一步都要人盯着——自治也就无从谈起。</p>
+<h2 id="三step-1对齐总体目标">三、Step 1：对齐总体目标</h2>
+<p>原文要求工程、安全、产品和发布团队对齐到同一组目标和期望结果，否则各团队可能互相抵消。可以有阶段性的目标，但总体目标能帮助聚焦精力和范围。这一步要做四件事。</p>
+<h3 id="31-定一个能量化的目标一个速度指标--一个质量指标">3.1 定一个能量化的目标：一个速度指标 + 一个质量指标</h3>
+<p><strong>挑一个速度数字，再挑一个质量数字。</strong> 第一个用来定位瓶颈，第二个确保额外的速度不是靠降低最终产出的完整性换来的。</p>
+<p>原文给的示例很具体：</p>
+<blockquote>
+<p>&ldquo;In the next 30 days, median days from ticket to deploy will be decreased from 20 to 15 with no increase in regression rate (reverted PRs divided by total merged PRs).&rdquo;</p>
+<p>在未来 30 天内，从工单到部署的中位天数将从 20 天降到 15 天，且回归率（回滚 PR 数 / 合并 PR 总数）不上升。</p>
+</blockquote>
+<p>几个真实组织的口径：</p>
+<ul>
+<li><strong>Claude Code 团队</strong>的目标是：多数 PR 至多一个人参与就合并（包含作者本人），同时回滚和事故不增加。6 月到 9 月，合并到 Claude Code 代码库的 PR <strong>翻了一倍多</strong>，同时被回滚的比例下降了 <strong>40% 以上</strong>。</li>
+<li><strong>Intercom</strong> 用了略有不同的速度与质量指标：整个 R&amp;D 的平均合并 PR 数，以及破坏性代码变更造成的停机时长。</li>
+<li><strong>关于 PR 指标</strong>：原文特意提醒，PR 数容易获取，能给一个方向性的生产力感觉，但它是不完美的。越来越多组织开始关注 <strong>effective output</strong> 这类指标——比如 Salesforce 与 Stanford 一起设计的 effective output，会看每次提交的质量、复杂度和投入。</li>
+</ul>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/goals.svg" alt="Step 1 对齐目标：一个速度指标 &#43; 一个质量指标">
+
+</p>
+<h3 id="32-定风险档位清单只决定看多紧">3.2 定风险档位：清单只决定「看多紧」</h3>
+<p>请一位资深工程师和 control owner 把最近的变更分成三张清单，并为每一类写明理由：<strong>探索（exploration）、例行（routine）、关键（critical）</strong>。这些判断应该来自对行业法规与影响范围的审视，也来自过去的事故、issue、回滚和 fix-forward 数据。</p>
+<blockquote>
+<p>&ldquo;If every change gets the same level of review, the bottleneck will remain.&rdquo;</p>
+<p>如果每个变更都得到同样程度的评审，瓶颈就会一直在。</p>
+</blockquote>
+<p>目标是<strong>把审阅者集中在风险最高的变更上，并在数据支持时逐步减轻低风险变更的评审负担</strong>。一个常见的误解是：这意味着企业要承担更多风险。实际上，顺序应该是先上更强的护栏——用 guardrail 监控变更，用 AI 减轻审阅人负担（比如代码评审）——再减少审批。</p>
+<p>Claude Code 团队用了一个分类器，根据产品描述与风险来识别高风险变更（现在可以用 beta 版的 Claude Approvals）。他们还做了一些设计上的选择，比如缩短 Claude Code CLI 的启动路径，把风险隔离在更小的组件里。</p>
+<p>还有一个容易被忽略的细节：<strong>一个人仍然可以批准每一个变更</strong>，而清单只是告诉他应该看多紧。同一个迁移，在一个代码库里可能是低风险，在另一个代码库里就可能是高风险；Step 3 会去验证低风险变更是否真的能安全地使用更少审批。Block 是个好例子：一次迁移里他们可能合并上千个由 Agent 编排的 PR，但他们的 AI 能力负责人说：</p>
+<blockquote>
+<p>&ldquo;We always leave merges to main and deploys to production up to people.&rdquo;</p>
+<p>我们始终把合入 main 与部署到生产留给人类。</p>
+</blockquote>
+<h3 id="33-建一个小型-eval-集">3.3 建一个小型 eval 集</h3>
+<p><strong>Eval 是定义「正确结果」的测试用例，去你的仓库里找。</strong> Anthropic 评审器的 eval 集来自过去那些引发事故的 PR，连同它们的回滚和 fix-forward；熟悉代码的工程师逐条确认了每个 bug。<code>/eval-builder</code>（beta）可以帮你从自己的 PR 构建一个 eval 集。</p>
+<p>可以从这三类开始：</p>
+<ul>
+<li>事故、回滚与 fix-forward；</li>
+<li>评审漏掉的 bug；</li>
+<li>发现过真问题的评审评论。</li>
+</ul>
+<p>如果你们保存了会话记录，可以把 Claude 指向这些记录，问它工程师实际上是如何使用你想评估的 skill 或 workflow 的。它能提取出人们交给它的任务、在哪里纠正过它，以及涉及哪些模型、设置和成本——<strong>那些纠正点就是很好的测试用例</strong>。先用一个小样本做第一版 eval 集，拿 Claude 的产出对照你们自己的代码和评审人，保持这一步短小。</p>
+<h3 id="34-指定负责人">3.4 指定负责人</h3>
+<p>多数组织需要这五个角色：</p>
+<ul>
+<li><strong>Executive sponsor（高管发起人）</strong>：面向工程、安全与保障，是优先级的 DRI，并为所有团队拍板一种做法。</li>
+<li><strong>Product owner（产品负责人）</strong>：负责规格与意图，意图要说明「要建什么」。</li>
+<li><strong>Tech lead（技术负责人）</strong>：编写评审策略（review policy）。</li>
+<li><strong>Security lead（安全负责人）</strong>：从第一天就加入。Claude Code 的安全工具与你现有的扫描器并行运行；如果用不了托管产品，实践仍然适用——你可以自己运行 <code>/security-review</code> 和开源的 security review GitHub Action。</li>
+<li><strong>Platform engineer 与 release / change manager（平台工程师与发布 / 变更经理）</strong>：搭建并运行审批门（approval gates）。</li>
+</ul>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/risk-and-evals.svg" alt="减审批的前提：先给风险分档，再建一个小 eval 集">
+
+</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/owners.svg" alt="Step 1 指定负责人：五个角色，缺一不可">
+
+</p>
+<h2 id="四step-2找到瓶颈">四、Step 2：找到瓶颈</h2>
+<p>Step 2 结束时，你应该已经<strong>确定了一个瓶颈、一位 owner 和一个基线</strong>。</p>
+<h3 id="41-画出当前状态找到最长等待">4.1 画出当前状态，找到最长等待</h3>
+<p>对团队产出的工作，找出从想法到生产的路径，收集每个阶段最近 1 到 3 个月的数据。原文的测量表是这样的：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>量的是什么时间</th>
+<th>数据源</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Plan</td>
+<td>需求创建 → 需求批准</td>
+<td>Tracker</td>
+</tr>
+<tr>
+<td>Design</td>
+<td>需求批准 → 规格批准</td>
+<td>Tracker 或设计文档</td>
+</tr>
+<tr>
+<td>Build and test</td>
+<td>可以开始构建 → PR 可以评审</td>
+<td>Tracker 与 PR 历史</td>
+</tr>
+<tr>
+<td>Deploy: CI</td>
+<td>CI 触发 → 最终结果（含排队时间与重跑）</td>
+<td>CI 历史</td>
+</tr>
+<tr>
+<td>Deploy: review</td>
+<td>PR 可以评审 → 所需审批完成</td>
+<td>PR 历史</td>
+</tr>
+<tr>
+<td>Deploy: release</td>
+<td>PR 合并 → 生产上线</td>
+<td>PR 历史与部署日志</td>
+</tr>
+<tr>
+<td>Maintain</td>
+<td>发现问题 → 修复上线</td>
+<td>事故跟踪与部署日志</td>
+</tr>
+</tbody>
+</table>
+<p>找出<strong>等待最久</strong>的一站，并确保它有一位愿意每周预留时间的 owner。</p>
+<p>然后判断你目前处在哪一级成熟度、想去哪里。原文把成熟度分成三级：</p>
+<ul>
+<li><strong>Crawl</strong>：人来 prompt；</li>
+<li><strong>Walk</strong>：人来审批；</li>
+<li><strong>Run</strong>：人来设限，和 / 或定策略。</li>
+</ul>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/bottleneck.svg" alt="Step 2 找瓶颈：给端到端每一段计时">
+
+</p>
+<h3 id="42-诊断问题规划-ai-native-方案">4.2 诊断问题，规划 AI-native 方案</h3>
+<p>原文按六个阶段列出常见问题与 Crawl → Walk → Run 的推进方案；更细的实现细节在 playbook 里。这里按阶段压缩要点：</p>
+<p><strong>Plan。</strong> 常见问题是：来自客户与一线的想法丢失上下文，或在产品负责人能做决定之前就卡住。</p>
+<ul>
+<li>Crawl：产品负责人和 Claude 一起起草 PRD；</li>
+<li>Walk：人让 Claude 用受治理的 skill 起草 <code>intent.md</code>，由产品负责人接受或关闭；</li>
+<li>Run：产品组织定义 intent 长什么样，并以 plugin 形式分发；<code>intent.md</code> 由 Claude 自动起草、合入 git 仓库的 feature 分支，作为 Claude Code 的事实源。</li>
+</ul>
+<p><strong>Design。</strong> 常见问题是：plan 与 design 之间丢失时间与细节；安全、合规、品牌或 UX 评估流程冗长，问题仍然在后面才暴露；团队在没有东西可试之前，花太多时间争论「它该怎么工作」。</p>
+<ul>
+<li>Crawl：工程师和 Claude 一起产出设计文档，安全、合规与隐私影响评估分开进行；</li>
+<li>Walk：Claude 以已接受的 <code>intent.md</code> 为触发，写一份覆盖需求与设计的 <code>spec.md</code>，并在写的过程中套用安全、合规与隐私团队维护的策略；</li>
+<li>Run：对 Claude Code 来说，现在更多在 PR 和原型里做规划、更少写设计文档；很多内部用户试用原型，团队根据反馈行动；如果 Claude 将一次发布评为低风险，团队可以自行批准项目安全审查。</li>
+</ul>
+<p><strong>Build。</strong> 常见问题是：工程师必须引导并批准每一步，一次只能管几个任务；代码质量与一致性参差不齐。</p>
+<ul>
+<li>Crawl：写代码前先和 Claude 对齐做法，包括改哪些文件、跑哪些测试；逐条审阅 Claude 的每次编辑与命令；</li>
+<li>Walk：Claude 依据 <code>spec.md</code> 在 auto 模式下构建，使用共享的 skills 与 hooks，以及维护良好的 <code>CLAUDE.md</code>；</li>
+<li>Run：工程师同时运行多个会话，每个会话在自己的环境里、在你设定的边界内运行，并有清晰的 definition of done。</li>
+</ul>
+<p><strong>Test。</strong> 常见问题是：缺陷发现得晚，人得反复检查 Claude 的工作。</p>
+<ul>
+<li>Crawl：工程师开 PR 前会做一些检查，但不一致、也不成体系；</li>
+<li>Walk：<code>CLAUDE.md</code> 要求 Claude 在说「完成」之前跑构建、测试与 lint；Claude 修复发现的问题并展示结果；卡住或需要决策时工程师介入；</li>
+<li>Run：在 PR 打开之前，Claude 还会使用 verification loops：用 <code>/code-review</code> 找 bug、用 <code>/verify</code> 检查改动在应用里确实可用。Eval 使用真实任务来验证：对 Claude 配置的改动是让工作变好了还是变坏了。</li>
+</ul>
+<p><strong>Deploy。</strong> 常见问题是：CI 时间太长，因为跑的测试比需要的多、或者任务在排队等机器；PR 数量超过人能评审的量。</p>
+<ul>
+<li>Crawl：每个 PR 跑同样的测试集；工程师手动并结合 Claude 评审同伴的 PR；作者修改后再请一轮评审；</li>
+<li>Walk：Claude 帮助诊断 CI 失败，并按团队的 <code>REVIEW.md</code> 评审每个 PR；工程师运行 <code>/ship</code> 这类斜杠命令打开 PR，让 Claude 处理评审意见与失败的检查；code owner 批准每个 PR；hook 拦住 Claude 的 Bash 部署命令，直到发布经理批准；</li>
+<li>Run：团队使用 test impact analysis 按 PR 选择要跑的测试；PR Steward（beta）处理评审反馈与失败的 CI 检查；Claude Approvals（beta）根据团队设定的规则与风险级别，决定谁需要批准每个变更，以及 Claude 何时可以批准。</li>
+</ul>
+<p><strong>Maintain。</strong> 常见问题是：紧急事故要等人响应；在两次扫描之间又发现新漏洞。</p>
+<ul>
+<li>Crawl：收到告警和事故就人工响应；安全扫描只在发布前或审计前跑；</li>
+<li>Walk：当某个指标超出正常范围，脚本以只读权限启动 Claude；Claude 调查并写一份 <code>intent.md</code>，然后由服务 owner 或 on-call 工程师决定是现在修、排期还是忽略。Claude Security（beta）定期扫描代码、检查它的发现，并给出补丁建议供人评审；</li>
+<li>Run：对于严重问题，Claude 可以开 PR 等待评审，或者启动一份预先批准的 runbook；Claude Tag 在 Slack 里第一个响应事故，人来引导并授权它的动作；团队为每一个修掉的事故、每一种发现的漏洞补一条 eval。</li>
+</ul>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/progression-plan-build.svg" alt="六阶段演进（上）：Plan / Design / Build 的 Crawl → Walk → Run">
+
+</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/progression-test-maintain.svg" alt="六阶段演进（下）：Test / Deploy / Maintain 的 Crawl → Walk → Run">
+
+</p>
+<h2 id="五step-3用一个真实变更修掉选中的瓶颈">五、Step 3：用一个真实变更修掉选中的瓶颈</h2>
+<p>这一步要做的是：<strong>把选中的方案应用到一个真实变更上，用你们自己的代码和管控流程。</strong> 到这一步结束时，变更在生产环境里，你可以把结果和基线做对比。</p>
+<h3 id="51-为工作坊做好准备">5.1 为工作坊做好准备</h3>
+<p>一个可选的载体是工作坊：团队一起构建一个功能。有些事情比工作坊本身更耗时，所以要提前开始：</p>
+<ul>
+<li><strong>在现有仓库上选一个核心功能</strong>，产品负责人到场。一个有 8 个功能的 PRD 太大了；单人改动对 4–6 人的 pod 来说又太小；</li>
+<li><strong>真实、脱敏的系统输入示例</strong>，以及至少 10 条带预期结果的验收用例；</li>
+<li><strong>仓库里的策略与标准</strong>，每一条都有具名 owner；</li>
+<li><strong>所有参与者的仓库与 CI 权限</strong>，以及一条能够部署到生产的路径；</li>
+<li><strong>工具与系统的安全、单点登录和连接器审批</strong>；</li>
+<li><strong>所有人都在现场</strong>。如果远程，一个人共享屏幕，并行工作就会停下来。</li>
+</ul>
+<p>在工作坊前两天一起核对这份清单。如果文档或测试用例缺失，就换一个用例——现场没有时间补。</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/workshop.svg" alt="Step 3 准备一场工作坊：用一个真实变更验证新流程">
+
+</p>
+<h3 id="52-跑这次变更">5.2 跑这次变更</h3>
+<p>按照 Step 2 里选中的阶段，沿着对应阶段的 Crawl → Walk → Run 推进。原文给出的执行原则：</p>
+<blockquote>
+<p>&ldquo;Prompt each step by hand, then automate the steps that work reliably. Write a policy as a skill before you enforce it. Use a hook for each rule that has no exceptions.&rdquo;</p>
+<p>先手动 prompt 每一步，然后把已经稳定可靠的步骤自动化。先把策略写成一个 skill，再去强制执行它。对每一条没有例外的规则，使用 hook。</p>
+</blockquote>
+<p><strong>新 agent 先跑影子模式（shadow mode）：</strong></p>
+<ol>
+<li>在 eval 集上给它打分；</li>
+<li>让它评估真实变更，但不采取任何行动；</li>
+<li>把它的输出与团队的决策做对比。</li>
+</ol>
+<p>在 Anthropic，新的 AI reviewer 从影子模式起步，人们会批准它的评论，直到建立起信任。Claude Approvals（beta）也有 observe-only 模式，用于同样的目的。影子模式可以一直持续到第一次变更上线之后；当你修改规则、skill 或模型时，要重跑 eval 集。</p>
+<h3 id="53-对比并扩展">5.3 对比并扩展</h3>
+<p>把结果和基线对比，记录差距。如果在保持回滚持平的同时达到了速度目标，就可以加入更多团队。</p>
+<p><strong>把第一批团队形成的标准分享出去。</strong> 当他们认同一个框架时，leader 应该支持它，并帮助新团队采用；没有统一标准，各个团队就会各自使用不同的方法。所有团队使用同一套 intent 格式、评审策略与审批门；在这些边界之内，团队可以自己选择工作方式，并可以提议修改标准。</p>
+<p>把学到的东西记录到全公司都能使用的地方。为此，把私人的笔记本电脑配置迁移到共享的 skills、plugins 和 managed settings 里。给共享插件明确的 owner：建议由 2 到 3 名来自不同团队的工程师批准内容并保持更新；至少要给一个人管理 settings 与 plugins 的权限。Managed settings 可以为所有人安装这些插件。</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/shadow-and-scale.svg" alt="从手动到自动化：先影子模式，再对比扩展">
+
+</p>
+<h2 id="六修完之后的奖励一个新的瓶颈">六、修完之后的奖励：一个新的瓶颈</h2>
+<p>修完一个瓶颈之后，往往会出现一个新的瓶颈。原文引用了 Anthropic 副 CISO 的经验：对做出这个改变的工程团队来说，<strong>测试与 CI 是最痛的瓶颈</strong>。</p>
+<p>但这不代表前面的工作白费。原文的结论是：</p>
+<blockquote>
+<p>每一个瓶颈，都是离完成向 AI-native SDLC 的演进更近一步。</p>
+</blockquote>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/new-bottleneck.svg" alt="修完一个瓶颈，奖励是下一个瓶颈">
+
+</p>
+<h2 id="七原文-addendum七个常见问题">七、原文 Addendum：七个常见问题</h2>
+<p>原文末尾附了一份 FAQ，很多问题正好是落地时最容易被卡住的细节。</p>
+<h3 id="我们已经用别的工具跟踪工作必须把所有东西搬到-git-里的-markdown-吗">我们已经用别的工具跟踪工作，必须把所有东西搬到 git 里的 markdown 吗？</h3>
+<p>不用。你可以把现有工具和 markdown 一起用。对每份工件（比如 spec 或 ticket），选择一个事实源，然后把两份副本链接起来；从每条记录链接到对应的 commit 开始。</p>
+<h3 id="我们还会读代码吗">我们还会读代码吗？</h3>
+<p>对一部分代码来说，很可能会。今天很少有工程师读汇编，一些源代码也可能走上同样的路。没有放之四海皆准的答案——每个组织和团队应该按自己的需要来决定。</p>
+<h3 id="如何让代码库更容易被-agent-读和检查">如何让代码库更容易被 Agent 读和检查？</h3>
+<p>Agent 需要两样东西：<strong>关于代码的上下文</strong>，以及<strong>能显示它工作是否正确的确定性检查</strong>，比如测试和 lint 规则。按你的代码库类型选择做法：</p>
+<ul>
+<li><strong>现代应用（团队会频繁改动）</strong>：让 Claude 读仓库并起草一份 map，仓库 owner 修正后合并，供后续步骤使用。这份 map 应包含：代码的主要区域；每个区域如何构建与测试；团队的约定；新工程师常遇到的问题。</li>
+<li><strong>遗留应用与 monorepo</strong>：一份 map 可能不够。把当前的技术与非技术文档放在 Claude 能访问的地方（例如 wiki），包括 API 文档、业务规则与逻辑、关键工作流如何运行。还要测量测试命令需要多久；如果超过约两分钟，为准备改动的区域找一个更快的子集。</li>
+</ul>
+<h3 id="代码库有几十年历史从哪里开始">代码库有几十年历史，从哪里开始？</h3>
+<p>这是他们见过最难的情况。<strong>不要从最脆弱的系统开始</strong>，先做一个小任务，比如测试覆盖率、on-call triage 或一次迁移。原文的《如何为 AI 驱动的代码现代化做准备》覆盖了更大的工程。</p>
+<h3 id="我们有一个非常大的-monorepoclaude-code-能用吗">我们有一个非常大的 monorepo，Claude Code 能用吗？</h3>
+<p>能，但越大的仓库越需要仔细的设置：</p>
+<ul>
+<li>从一个包或子系统开始，从那个目录启动 Claude，这样它会加载本地的 <code>CLAUDE.md</code> 和共享的根文件；</li>
+<li>给每个区域单独设置测试与 lint 命令；</li>
+<li>阻止读取生成的代码与 vendored 代码；</li>
+<li>加一个代码智能插件，让 Claude 不用扫描文件就能找到符号；</li>
+<li>如果变更跨包，先做规划，并放在同一个会话里；</li>
+<li>共享的设置只有一个 owner。</li>
+</ul>
+<h3 id="工作分散在很多仓库和工具里claude-怎么找到需要的东西">工作分散在很多仓库和工具里，Claude 怎么找到需要的东西？</h3>
+<p>在调整评审之前，先把 Claude 连接到一次变更会用到的系统：</p>
+<ol>
+<li>拿一个真实变更，列出每个有它信息的地方，比如仓库、tracker 和设计文档；</li>
+<li>让 Claude 在你们当前的访问规则下查询每个地方；</li>
+<li>用资深工程师能回答的问题测试 Claude；如果回答不对，修好工具或删掉旧文档。</li>
+</ol>
+<h3 id="一个变更跨多个服务和团队怎么办">一个变更跨多个服务和团队怎么办？</h3>
+<p>给 spec 只设一位 owner。每个团队写一份子规格，链接到主规格并说明该团队负责什么；在构建开始前比对子规格之间的缺口与重叠。Playbook 建议只有意图跨越多个仓库时，才需要独立的 intent repo。</p>
+<p>
+  <img src="/img/ai-native-sdlc-where-to-start/agent-readable.svg" alt="常见问题：让代码库对 Agent 可读、可检查">
+
+</p>
+<h2 id="八我的判断六条落地建议">八、我的判断：六条落地建议</h2>
+<p>（以下是我的观点，不是原文原话。）</p>
+<p><strong>第一，先量端到端，再谈提速。</strong> 没有七个阶段的计时基线和「最长等待」，AI 编码的收益很容易变成局部加速、全局堵车。把 Step 2 的测量表变成季度固定动作，而不是一次性诊断；否则你永远只能凭感觉说「评审太慢」。</p>
+<p><strong>第二，质量指标是减审批的安全绳。</strong> 速度指标用来找瓶颈，质量指标用来防风险。原文「先加护栏、再减审批」的顺序不能反：监控变更 → 用 AI review 给审阅人减负 → 风险分类器 → 在低风险、有数据支持时减少审批。Block 连迁移里上千个 agent PR 都把合入 main 与上线留给人类，这条边界值得抄。</p>
+<p><strong>第三，用一个团队、一个真实变更开局，别搞全公司大爆炸。</strong> 工作坊前两天的核对清单是关键闸门：缺文档或用例就换用例。新 agent 先跑影子模式，信任来自 eval 与真实决策对比，而不是一次演示。</p>
+<p><strong>第四，把个人配置变成组织资产。</strong> 把私人笔记本电脑上的配置迁到共享的 skills、plugins 与 managed settings，并给共享插件明确 owner（2–3 名跨团队工程师）。这决定了第一个团队的成功能不能变成第二、第三个团队的起点；否则每个团队都会重复造轮子、标准持续漂移。</p>
+<p><strong>第五，eval 集要像资产一样维护。</strong> 每个事故、回滚、漏审的 bug、发现真问题的评审评论，都是下一条 eval 的原料。改规则、skill 或模型时重跑 eval，这样在推进 Test 与 CI 瓶颈时才不会回退。</p>
+<p><strong>第六，接受瓶颈会转移。</strong> 修完一个，往往会出现下一个；按原文副 CISO 的经验，测试与 CI 常常是最痛的那一站。这不是失败，而是进度：你已经有了基线、eval 集和一个会修瓶颈的团队，重复同一套方法就行。</p>
+<p>最后，把原文最核心的一句话再放一次：</p>
+<blockquote>
+<p>&ldquo;You don&rsquo;t have to change everything at once. Find the stage where work waits the longest, fix it with one team, then move to the next one.&rdquo;</p>
+<p>你不必一次改完所有东西。找到工作等待最久的那一站，用一个团队修掉它，然后走向下一站。</p>
+</blockquote>
+<hr>
+<p><strong>参考资料</strong></p>
+<ul>
+<li><a href="https://claude.com/resources/articles/the-path-to-an-ai-native-sdlc-where-and-how-to-start">The path to an AI-native SDLC: where and how to start（原文，Anthropic，2026-12-17）</a></li>
+<li><a href="https://claude.com/resources/articles/the-ai-native-sdlc-playbook">The AI-native SDLC playbook（Anthropic）</a></li>
+<li><a href="/post/2026-08-27-ai%E5%8E%9F%E7%94%9Fsdlc%E5%89%A7%E6%9C%AC%E6%B7%B1%E5%BA%A6%E8%A7%A3%E8%AF%BB/">AI 原生 SDLC 剧本深度解读：当代码不再是瓶颈，流程才是（站内旧文）</a></li>
+<li><a href="https://claude.com/resources/articles/enterprise-guide-to-securing-coding-agents">The enterprise guide to securing coding agents（Anthropic）</a></li>
+<li><a href="/2026/12/07/enterprise-securing-coding-agents/">站内译文：企业级安全地使用 coding agent</a></li>
+<li><a href="https://claude.dev/blog/solving-code-review-at-anthropic/">Solving code review at Anthropic</a></li>
+<li><a href="https://claude.dev/blog/our-prs-doubled-every-45-days/">Our PRs doubled every 45 days. Here&rsquo;s how code review kept up</a></li>
+<li><a href="https://claude.com/resources/articles/how-block-orchestrates-claude-fable-across-thousands-of-pull-requests">How Block orchestrates Claude across thousands of pull requests</a></li>
+<li><a href="https://claude.com/resources/articles/building-verification-loops-in-claude-code-with-skills">Building verification loops in Claude Code with skills</a></li>
+<li><a href="/2026/12/14/anthropic-idea-to-agent-playbook/">相关阅读：从想法到生产，Anthropic FDE 的 Agent 落地剧本</a></li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/12/17/openai-fde-means/" data-toggle="tooltip" data-placement="top" title="OpenAI 的 FDE 到底做什么：先填补部署鸿沟，再把自己变没">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                    <li class="next">
+                        <a href="/2026/12/18/how-teams-evaluate-new-models/" data-toggle="tooltip" data-placement="top" title="别只看 benchmark：六支团队评估新模型的四条实战原则">Next
+                            Post &rarr;</a>
+                    </li>
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/agent-harness" title="agent harness">
+                            agent harness
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/codex" title="codex">
+                            codex
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/eval" title="eval">
+                            eval
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/sdlc" title="sdlc">
+                            sdlc
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F" title="代码质量">
+                            代码质量
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%89%E5%85%A8" title="安全">
+                            安全
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5" title="工程实践">
+                            工程实践
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B" title="软件工程">
+                            软件工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>

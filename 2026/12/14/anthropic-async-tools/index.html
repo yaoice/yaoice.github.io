@@ -1,0 +1,2036 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    
+    
+
+    
+    <meta property="og:site_name" content="爱折腾的工程师">
+    <meta property="og:type" content="article">
+
+    
+    <meta property="og:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg">
+    <meta property="twitter:image" content="https://www.iceyao.com.cn//img/post-bg-unix-linux.jpg" />
+    
+
+    
+    <meta name="title" content="别让 agent 干等：Anthropic async tools 完整拆解" />
+    <meta property="og:title" content="别让 agent 干等：Anthropic async tools 完整拆解" />
+    <meta property="twitter:title" content="别让 agent 干等：Anthropic async tools 完整拆解" />
+    
+
+    
+    <meta name="description" content="Anthropic 在 2026 年 12 月 9 日发布 async tools：Messages API 正式可用，Claude Managed Agents 公测。本文拆解它的完整机制——一次调用为什么能有多个结果、running result 与 final result 如何决定调用的开合、wait 工具怎么声明、迟到结果的六条硬规则、官方循环示例的八种决策、哪些调用不能异步、迟到结果如何把 prompt injection 的窗口拉长，以及它和 prompt caching、compaction、message thread、Batch 等特性的兼容边界。含九张 SVG 图。">
+    <meta property="og:description" content="Anthropic 在 2026 年 12 月 9 日发布 async tools：Messages API 正式可用，Claude Managed Agents 公测。本文拆解它的完整机制——一次调用为什么能有多个结果、running result 与 final result 如何决定调用的开合、wait 工具怎么声明、迟到结果的六条硬规则、官方循环示例的八种决策、哪些调用不能异步、迟到结果如何把 prompt injection 的窗口拉长，以及它和 prompt caching、compaction、message thread、Batch 等特性的兼容边界。含九张 SVG 图。" />
+    <meta property="twitter:description" content="Anthropic 在 2026 年 12 月 9 日发布 async tools：Messages API 正式可用，Claude Managed Agents 公测。本文拆解它的完整机制——一次调用为什么能有多个结果、running result 与 final result 如何决定调用的开合、wait 工具怎么声明、迟到结果的六条硬规则、官方循环示例的八种决策、哪些调用不能异步、迟到结果如何把 prompt injection 的窗口拉长，以及它和 prompt caching、compaction、message thread、Batch 等特性的兼容边界。含九张 SVG 图。" />
+    
+
+    
+    <meta property="twitter:card" content="summary" />
+    
+    
+
+    <meta name="keyword"  content="iceyao, IceYao&#39;s Blog, 博客, 个人网站, 互联网, Web, 云原生, PaaS, Istio, Kubernetes, 微服务, Microservice">
+    <link rel="shortcut icon" href="/img/favicon.ico">
+
+    <title>别让 agent 干等：Anthropic async tools 完整拆解 | 爱折腾的工程师 | IceYao&#39;s Blog</title>
+
+    <link rel="canonical" href="/2026/12/14/anthropic-async-tools/">
+
+    
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/css/bootstrap.min.css">
+
+    
+    <link rel="stylesheet" href="/css/hugo-theme-cleanwhite.min.css">
+
+    
+    <link rel="stylesheet" href="/css/zanshang.css">
+
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+
+    
+    
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/dist/js/bootstrap.min.js"></script>
+
+    
+    <script src="/js/hux-blog.min.js"></script>
+
+    
+    <script src="https://cdn.jsdelivr.net/npm/lazysizes@5.3.2/lazysizes.min.js"></script>
+
+    
+    
+
+</head>
+
+
+
+  
+    
+      <script async src="https://www.googletagmanager.com/gtag/js?id=G-9J7CKFVPPM"></script>
+      <script>
+        var doNotTrack = false;
+        if ( false ) {
+          var dnt = (navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack);
+          var doNotTrack = (dnt == "1" || dnt == "yes");
+        }
+        if (!doNotTrack) {
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){dataLayer.push(arguments);}
+          gtag('js', new Date());
+          gtag('config', 'G-9J7CKFVPPM');
+        }
+      </script>
+    
+  
+
+
+
+
+
+
+
+<nav class="navbar navbar-default navbar-custom navbar-fixed-top">
+
+    <div class="container-fluid">
+        
+        <div class="navbar-header page-scroll">
+            <button type="button" class="navbar-toggle">
+                <span class="sr-only">Toggle navigation</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/">爱折腾的工程师</a>
+        </div>
+
+        
+        
+        <div id="huxblog_navbar">
+            <div class="navbar-collapse">
+                <ul class="nav navbar-nav navbar-right">
+                    <li>
+                        <a href="/">All Posts</a>
+                    </li>
+                    
+                        
+                        
+                        
+                        
+                        
+                    
+                    
+		    
+                        <li><a href="/archive//">ARCHIVE</a></li>
+                    
+                        <li><a href="/notes//">NOTES</a></li>
+                    
+                        <li><a href="/about//">ABOUT</a></li>
+                    
+		            <li>
+                        <a href="/search"><i class="fa fa-search"></i></a>
+		           </li>
+                </ul>
+            </div>
+        </div>
+        
+    </div>
+    
+</nav>
+<script>
+    
+    
+    
+    var $body   = document.body;
+    var $toggle = document.querySelector('.navbar-toggle');
+    var $navbar = document.querySelector('#huxblog_navbar');
+    var $collapse = document.querySelector('.navbar-collapse');
+
+    $toggle.addEventListener('click', handleMagic)
+    function handleMagic(e){
+        if ($navbar.className.indexOf('in') > 0) {
+        
+            $navbar.className = " ";
+            
+            setTimeout(function(){
+                
+                if($navbar.className.indexOf('in') < 0) {
+                    $collapse.style.height = "0px"
+                }
+            },400)
+        }else{
+        
+            $collapse.style.height = "auto"
+            $navbar.className += " in";
+        }
+    }
+</script>
+
+
+
+
+<style type="text/css">
+    header.intro-header {
+        background-image: url('/img/post-bg-unix-linux.jpg')
+    }
+</style>
+
+<header class="intro-header" >
+
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <div class="post-heading">
+                    <div class="tags">
+                        
+                        <a class="tag" href="/tags/anthropic" title="Anthropic">
+                            Anthropic
+                        </a>
+                        
+                        <a class="tag" href="/tags/ai-agent" title="AI Agent">
+                            AI Agent
+                        </a>
+                        
+                        <a class="tag" href="/tags/tool-use" title="Tool Use">
+                            Tool Use
+                        </a>
+                        
+                        <a class="tag" href="/tags/claude-api" title="Claude API">
+                            Claude API
+                        </a>
+                        
+                        <a class="tag" href="/tags/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5" title="工程实践">
+                            工程实践
+                        </a>
+                        
+                    </div>
+                    <h1>别让 agent 干等：Anthropic async tools 完整拆解</h1>
+                    <h2 class="subheading">一次调用，多个结果：running result、wait 工具与迟到结果</h2>
+                    <span class="meta">
+                        
+                            Posted by 
+                            
+                                iceyao
+                             
+                            on 
+                            Monday, December 14, 2026
+                            
+                            
+                            
+                            
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+
+
+
+
+<article>
+    <div class="container">
+        <div class="row">
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                post-container">
+
+                
+                <h2 id="一20-分钟的测试把整条对话堵住">一、20 分钟的测试，把整条对话堵住</h2>
+<p>先看官方文档描述的这个场景：</p>
+<blockquote>
+<p>Your coding agent starts a long test run, and a moment later the user asks a quick question. Claude can&rsquo;t answer or do other work until the tests finish, so the user stares at a spinner for minutes.</p>
+</blockquote>
+<p>一个编码 agent 开始跑长测试，片刻之后用户问了个小问题。Claude 答不了，也做不了别的事，直到测试跑完——用户就盯着转圈看了好几分钟。</p>
+<p>这不是模型能力问题，是<strong>工具调用模型的结构性限制</strong>：一次调用对应一个结果，结果没回来，对话就停在那里。哪怕你在同一个响应里并发发起了五个工具调用，其中四个秒回，只要有一个慢，整条对话还是得等它。文档写得很直接：</p>
+<blockquote>
+<p>Without async tools, Claude gets no results until the slow tool returns, not even from quicker tools that it called at the same time.</p>
+</blockquote>
+<p>2026 年 12 月 9 日，Anthropic 发布 async tools，<strong>Messages API 上正式可用（GA），Claude Managed Agents 上公测</strong>。发布文里的定位只有一句话：</p>
+<blockquote>
+<p>With async tools, waiting for one tool no longer holds up the rest of the task, so Claude can keep working while a build or test run finishes.</p>
+</blockquote>
+<p>原文举的例子是：让 Claude 跑一个 20 分钟的测试套件，同时写一份毫不相干的发布说明。它不用等测试跑完，先把说明写了；测试结束后应用把结果发回去，Claude 再去看有没有失败项。</p>
+<blockquote>
+<p><strong>封面图提示词</strong>：极简技术信息图风格，浅灰底色（<code>#f8fafc</code>），左右两栏对照。左栏标题「没有 async tools」，红色顶条卡片，大字「20 分钟」，下方三行小字：测试没跑完 Claude 什么都做不了、同一批发出的快工具也拿不到结果、用户只能盯着 spinner；右栏标题「有 async tools」，绿色顶条卡片，大字「继续干活」，下方三行小字：先回一个 running result 调用保持打开、Claude 写发布说明并回答用户新消息、结果就绪后再发迟到结果；两栏之间一个灰色箭头；底部一条浅灰横条写「API 不替你记账：等待期间不保持连接、不计时、不报告哪些调用在跑」。整体扁平化、无渐变、低饱和度，仅用红、绿两种语义色，线条干净，留白充足，16:9 横构图。</p>
+</blockquote>
+<p>
+  <img src="/img/anthropic-async-tools/cover.svg" alt="别让 agent 干等：Anthropic async tools">
+
+</p>
+<h3 id="11-差别只有一件事">1.1 差别只有一件事</h3>
+<p>
+  <img src="/img/anthropic-async-tools/sync-vs-async.svg" alt="同一个任务，两条时间线">
+
+</p>
+<p>把两条时间线放在一起，差别只有一条：<strong>一次调用能不能有多个结果</strong>。</p>
+<ul>
+<li><strong>普通调用</strong>：一次调用一个结果，结果没到，对话就停。</li>
+<li><strong>异步调用</strong>：一次调用多个结果。应用先回一个「还在跑」的结果把调用撑开，之后随时可以把真正的结果补上。</li>
+</ul>
+<p>文档里那句总结值得抄下来：</p>
+<blockquote>
+<p>An ordinary tool call gets one result, and the conversation stops until that result arrives. An async call gets more than one result, so the conversation goes on while the tool runs.</p>
+</blockquote>
+<h3 id="12-适用条件与可用范围">1.2 适用条件与可用范围</h3>
+<p>原文对适用场景给了一个明确的前提：</p>
+<blockquote>
+<p>Running tests, analyzing large datasets, and searching across many documents are good uses for async tools, <strong>as long as Claude has other work to do while tool calls run</strong>.</p>
+</blockquote>
+<p>跑测试、分析大数据集、跨大量文档检索都合适——<strong>前提是工具运行期间 Claude 确实有别的事可做</strong>。如果它没有，它只会调 wait 工具干等，你只是把等待从 API 挪到了自己的循环里。</p>
+<p>还有一点很关键：工具定义完全不用改。</p>
+<blockquote>
+<p>You can keep your existing tool definitions and decide, call by call, which results to send later.</p>
+</blockquote>
+<p>现有的工具定义原样保留，<strong>按调用</strong>决定哪个结果晚点发。工具定义里没有任何字段标记「这个工具是异步的」。</p>
+<p>可用性方面：需要 <strong>Claude Opus 4.8 及更新的模型</strong>；Claude Platform、Claude Platform on AWS、Claude Models on Google Cloud（Anthropic 托管）上 Messages API 和 Managed Agents 都支持；Amazon Bedrock、Claude Models on Google Cloud（Google 托管）、Microsoft Foundry 上只在 Messages API 可用。Claude API 上可以用 Models API 读 <code>capabilities.async_tools.supported</code> 字段在发请求前先查。</p>
+<hr>
+<h2 id="二术语把结果拆成四个词">二、术语：把「结果」拆成四个词</h2>
+<p>异步工具的文档之所以一开始就要读者先看术语表，是因为「结果」这个词被拆成了两个正交维度：<strong>什么时候发的</strong>（首个 / 迟到），以及<strong>结不结束调用</strong>（运行中 / 最终）。</p>
+<table>
+<thead>
+<tr>
+<th>术语</th>
+<th>定义</th>
+<th>关键约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>首个结果</strong> first result</td>
+<td>调用之后那条 <code>user</code> 消息里的那个结果</td>
+<td>没有 <code>status</code> 就一定是最终结果</td>
+</tr>
+<tr>
+<td><strong>迟到结果</strong> late result</td>
+<td>同一调用之后的任何结果</td>
+<td>两次结果之间必须隔着一次 Claude 响应</td>
+</tr>
+<tr>
+<td><strong>运行中结果</strong> running result</td>
+<td><code>status: &quot;running&quot;</code> 的 <code>tool_result</code></td>
+<td>调用保持打开，还能再收结果</td>
+</tr>
+<tr>
+<td><strong>最终结果</strong> final result</td>
+<td>任何其他的 <code>tool_result</code></td>
+<td>调用结束，之后不再接受结果</td>
+</tr>
+<tr>
+<td><strong>异步调用</strong> async call</td>
+<td>首个结果是运行中结果的调用</td>
+<td>在最终结果进入 <code>messages</code> 之前一直「运行中」</td>
+</tr>
+<tr>
+<td><strong>进度更新</strong> progress update</td>
+<td>仍是运行中结果的迟到结果</td>
+<td>用来发中间输出，每次都要一次请求 + 响应</td>
+</tr>
+</tbody>
+</table>
+<p>
+  <img src="/img/anthropic-async-tools/result-lifecycle.svg" alt="一次调用的结果生命周期">
+
+</p>
+<h3 id="21-status-的三个取值">2.1 <code>status</code> 的三个取值</h3>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{ <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#ff79c6">&#34;tool_use_id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_01&#34;</span>, <span style="color:#ff79c6">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;…&#34;</span>, <span style="color:#ff79c6">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;running&#34;</span> }
+</span></span></code></pre></div><table>
+<thead>
+<tr>
+<th>值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>running</code></td>
+<td>调用还在跑，还接受更多结果</td>
+</tr>
+<tr>
+<td><code>completed</code></td>
+<td>调用已结束（不带 <code>status</code> 也不带 <code>is_error</code> 的块等价）</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>调用以错误结束（与 <code>is_error: true</code> 等价）</td>
+</tr>
+</tbody>
+</table>
+<p>几条容易踩的硬约束：</p>
+<ul>
+<li><strong>一个块不能同时带 <code>status</code> 和 <code>is_error</code></strong>，<code>is_error: false</code> 也算。</li>
+<li><code>failed</code> 结果的 <code>content</code> 必须是纯文本，而且不能为空。</li>
+<li><strong>首个结果没有 <code>status</code>，就一定是最终结果</strong>——哪怕 <code>content</code> 里写着「工作才刚开始」，这个调用也不再接受迟到结果。</li>
+<li>只有自定义工具的调用可以异步；调用的首个结果可以是 <code>completed</code> 或 <code>failed</code>，这种调用不需要 wait 工具。</li>
+</ul>
+<h3 id="22-api-不替你记账">2.2 API 不替你记账</h3>
+<p>这是整套设计里最需要转变观念的一点：</p>
+<blockquote>
+<p>The API keeps no connection open during a wait, measures no timeout, and doesn&rsquo;t report which calls are running. It reads a call&rsquo;s state only from the conversation. Your application runs the work, keeps track of the running calls, does the waiting, and sends each result when it&rsquo;s ready.</p>
+</blockquote>
+<p>等待期间，API <strong>不保持连接、不计时、也不报告哪些调用还在跑</strong>。它只从 <code>messages</code> 里读调用的状态。跑工作、记调用、等结果、发结果——这四件事全部由你的应用负责。</p>
+<p>换句话说，你的 <code>messages</code> 数组就是这套系统的状态存储。这决定了后面几乎所有的实现约束和 400 错误。</p>
+<hr>
+<h2 id="三三次请求走完一次异步调用">三、三次请求走完一次异步调用</h2>
+<h3 id="31-声明-wait-工具">3.1 声明 wait 工具</h3>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{ <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;wait_20261101&#34;</span>, <span style="color:#ff79c6">&#34;name&#34;</span>: <span style="color:#f1fa8c">&#34;wait&#34;</span>, <span style="color:#ff79c6">&#34;max_wait_seconds&#34;</span>: <span style="color:#bd93f9">600</span> }
+</span></span></code></pre></div><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td>恒为 <code>wait_20261101</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>恒为 <code>wait</code></td>
+</tr>
+<tr>
+<td><code>max_wait_seconds</code></td>
+<td>可选，单次等待的最长秒数，<code>1</code>–<code>86400</code> 的整数</td>
+</tr>
+<tr>
+<td><code>cache_control</code></td>
+<td>可选，和普通工具一样</td>
+</tr>
+</tbody>
+</table>
+<p>四条规则：</p>
+<ol>
+<li><strong>在对话的第一次请求就加进 <code>tools</code></strong>，并在之后每个带 <code>tools</code> 的请求里保留。</li>
+<li>只要 <code>messages</code> 里还有运行中结果或迟到结果，<code>tools</code> 里就必须有 wait 工具的条目——<strong>即使所有调用都已经结束</strong>。</li>
+<li>API 会把 <code>max_wait_seconds</code> 的值告诉 Claude，但<strong>不会强制执行</strong>，上限要你的应用自己应用。</li>
+<li>名叫 <code>wait</code> 的自定义工具<strong>不算</strong> wait 工具，而且 <code>tools</code> 里不能同时有两个；给那个自定义工具换个名字。</li>
+</ol>
+<h3 id="32-回一个运行中结果">3.2 回一个运行中结果</h3>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;tool_use_id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_01&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;Started job 12. The tests are still running.&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;running&#34;</span>
+</span></span><span style="display:flex;"><span>}
+</span></span></code></pre></div><ul>
+<li>要让一个调用变成异步，就<strong>把运行中结果作为它的首个结果</strong>发回去。</li>
+<li>同一个响应里的其他调用照常在同一条消息里回答。</li>
+<li><code>content</code> 里要说明工作还在跑，并带上能标识这项工作的东西，比如 job ID。</li>
+<li><strong>首个运行中结果要短</strong>：写得像最终结论的文本，会让 Claude 把这个调用当成已经结束。真正的输出放在迟到结果里发。</li>
+</ul>
+<p>
+  <img src="/img/anthropic-async-tools/three-requests.svg" alt="三次请求走完一次异步调用">
+
+</p>
+<h3 id="33-三步走完全程">3.3 三步走完全程</h3>
+<p>以官方例子为准：<code>run_tests</code> 跑 4 分钟，整个对话三次请求。</p>
+<table>
+<thead>
+<tr>
+<th>请求</th>
+<th>应用往 <code>messages</code> 里加什么</th>
+<th>Claude 怎么回</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>用户的任务</td>
+<td>调用 <code>run_tests</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>立刻给 <code>run_tests</code> 一个 <code>status: &quot;running&quot;</code> 的结果</td>
+<td>说测试在跑，然后调用 <code>wait</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>4 分钟后测试结束：给 <code>wait</code> 一个结果，再给 <code>run_tests</code> 第二个结果</td>
+<td>报告哪个测试挂了</td>
+</tr>
+</tbody>
+</table>
+<p>请求 3 的 <code>user</code> 消息长这样——<strong>两个结果在同一条消息里</strong>：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;role&#34;</span>: <span style="color:#f1fa8c">&#34;user&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;content&#34;</span>: [
+</span></span><span style="display:flex;"><span>    { <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#ff79c6">&#34;tool_use_id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_02&#34;</span>, <span style="color:#ff79c6">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;A result arrived.&#34;</span> },
+</span></span><span style="display:flex;"><span>    { <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#ff79c6">&#34;tool_use_id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_01&#34;</span>, <span style="color:#ff79c6">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;227 passed, 1 failed: test_login&#34;</span> }
+</span></span><span style="display:flex;"><span>  ]
+</span></span><span style="display:flex;"><span>}
+</span></span></code></pre></div><h3 id="34-应答-wait-调用">3.4 应答 wait 调用</h3>
+<p>Claude 调用 wait 时发回的是这样一个块：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{ <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_use&#34;</span>, <span style="color:#ff79c6">&#34;id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_02&#34;</span>, <span style="color:#ff79c6">&#34;name&#34;</span>: <span style="color:#f1fa8c">&#34;wait&#34;</span>, <span style="color:#ff79c6">&#34;input&#34;</span>: { <span style="color:#ff79c6">&#34;timeout_seconds&#34;</span>: <span style="color:#bd93f9">120</span> } }
+</span></span></code></pre></div><p><code>timeout_seconds</code> 是可选的，Claude 用它限制这一次等待，API 本身不对它做任何事。<strong>实际生效的上限是 <code>timeout_seconds</code> 和 <code>max_wait_seconds</code> 中较小的那个</strong>；两个都不设就是没有上限，所以最好自己设一个。</p>
+<p>回答 wait 的措辞是固定的（API 不校验，但 Anthropic 建议这么写）：</p>
+<table>
+<thead>
+<tr>
+<th>消息里的回答 <code>content</code></th>
+<th>情形</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>A result arrived.</code></td>
+<td>有迟到结果，无论运行中还是最终</td>
+</tr>
+<tr>
+<td><code>No news. The wait ended after {seconds} seconds.</code></td>
+<td>没有，且还有调用在跑</td>
+</tr>
+<tr>
+<td><code>No call is running.</code></td>
+<td>没有，且没有调用在跑</td>
+</tr>
+</tbody>
+</table>
+<p><code>{seconds}</code> 是你 hold 住这次 wait 的整秒数；没 hold 就是 <code>0</code>。</p>
+<p><strong>什么时候该 hold（先不回答）</strong>：</p>
+<ul>
+<li>没有调用在跑 → 别 hold，不可能有结果到达。</li>
+<li>响应里还调用了别的工具 → 别 hold，hold 会拖慢其他工具的首个结果。</li>
+<li>其他情况 → hold 到「某个运行中的调用有结果可发」「用户发了消息」「时间上限到了」三者先发生的那一个。</li>
+</ul>
+<p>用户插话时，Anthropic 建议在回答里附上这段文本：</p>
+<pre tabindex="0"><code>If a message from the user follows that you have not answered and it needs a tool call, make that call now. Otherwise write your reply in a response with no call, even if you can only say that the work is still running. Do not call wait in that response.
+</code></pre><h3 id="35-claude-结束回合之后">3.5 Claude 结束回合之后</h3>
+<p>Claude 可以在调用还在跑的时候<strong>结束回合</strong>（<code>stop_reason</code> 为 <code>end_turn</code>，没有工具调用），比如为了回答用户。</p>
+<blockquote>
+<p>A loop that stops there never sends the call&rsquo;s result, so keep going until no call is running.</p>
+</blockquote>
+<p>一个停在这里的循环永远不会把结果发出去。所以要继续：</p>
+<ol>
+<li>等到某个运行中的调用有结果可发（这里没有 wait 调用要回答）。</li>
+<li>发一条带迟到结果的 <code>user</code> 消息。Claude 的响应可能再调工具，也可能再次结束回合。</li>
+</ol>
+<p>几个容易漏的细节：</p>
+<ul>
+<li><strong>不要把这条消息当成用户对风险调用的批准</strong>——它不是用户写的。</li>
+<li>自己设等待上限，设得比最慢的工具更久；超时就把这些调用结束掉。</li>
+<li>极少数情况下 Claude 会重新调用同一个工具而不用迟到结果。如果重跑要花钱或会改动什么，<strong>让重复调用变得安全</strong>：返回已经在跑的那个 job，或者它已存下的结果，不要重新开始工作。</li>
+<li>在 Claude Haiku 5.5 上，把就绪的结果单独发一个请求，用户的文本等 Claude 响应之后再发。</li>
+<li><strong>空响应要丢掉</strong>：结束回合的那个响应可能 <code>content</code> 里一个块都没有。存每条响应的循环需要检查这一点，把空响应留在 <code>messages</code> 外面。</li>
+</ul>
+<hr>
+<h2 id="四你的循环要做什么">四、你的循环要做什么</h2>
+<p>
+  <img src="/img/anthropic-async-tools/loop-decisions.svg" alt="循环怎么响应 Claude 的每一种回答">
+
+</p>
+<p>官方给了一个完整可运行的 Python 循环示例（工具声明、跟踪运行中调用、存对话历史、主循环、收尾五部分）。它的骨架是这样：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>client <span style="color:#ff79c6">=</span> anthropic<span style="color:#ff79c6">.</span>Anthropic(max_retries<span style="color:#ff79c6">=</span><span style="color:#bd93f9">10</span>)
+</span></span><span style="display:flex;"><span>MAX_WAIT_SECONDS <span style="color:#ff79c6">=</span> <span style="color:#bd93f9">600</span>
+</span></span><span style="display:flex;"><span>MAX_IDLE_SECONDS <span style="color:#ff79c6">=</span> <span style="color:#bd93f9">1800</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>tools <span style="color:#ff79c6">=</span> [
+</span></span><span style="display:flex;"><span>    {<span style="color:#f1fa8c">&#34;name&#34;</span>: <span style="color:#f1fa8c">&#34;run_tests&#34;</span>, <span style="color:#f1fa8c">&#34;description&#34;</span>: <span style="color:#f1fa8c">&#34;…&#34;</span>, <span style="color:#f1fa8c">&#34;input_schema&#34;</span>: {…}},
+</span></span><span style="display:flex;"><span>    {<span style="color:#f1fa8c">&#34;name&#34;</span>: <span style="color:#f1fa8c">&#34;list_packages&#34;</span>, <span style="color:#f1fa8c">&#34;description&#34;</span>: <span style="color:#f1fa8c">&#34;…&#34;</span>, <span style="color:#f1fa8c">&#34;input_schema&#34;</span>: {…}},
+</span></span><span style="display:flex;"><span>    {<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;wait_20261101&#34;</span>, <span style="color:#f1fa8c">&#34;name&#34;</span>: <span style="color:#f1fa8c">&#34;wait&#34;</span>, <span style="color:#f1fa8c">&#34;max_wait_seconds&#34;</span>: MAX_WAIT_SECONDS},
+</span></span><span style="display:flex;"><span>]
+</span></span></code></pre></div><div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>running: <span style="color:#8be9fd;font-style:italic">dict</span>[<span style="color:#8be9fd;font-style:italic">str</span>, futures<span style="color:#ff79c6">.</span>Future[<span style="color:#8be9fd;font-style:italic">str</span>]] <span style="color:#ff79c6">=</span> {}   <span style="color:#6272a4"># tool_use_id → 后台任务</span>
+</span></span><span style="display:flex;"><span>packages: <span style="color:#8be9fd;font-style:italic">dict</span>[<span style="color:#8be9fd;font-style:italic">str</span>, <span style="color:#8be9fd;font-style:italic">str</span>] <span style="color:#ff79c6">=</span> {}                  <span style="color:#6272a4"># tool_use_id → 包名，用于失败/停止时的结果内容</span>
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">start_tests</span>(tool_use_id, tool_input):
+</span></span><span style="display:flex;"><span>    package <span style="color:#ff79c6">=</span> tool_input<span style="color:#ff79c6">.</span>get(<span style="color:#f1fa8c">&#34;package&#34;</span>)
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">if</span> <span style="color:#ff79c6">not</span> <span style="color:#8be9fd;font-style:italic">isinstance</span>(package, <span style="color:#8be9fd;font-style:italic">str</span>):
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">return</span> {<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>: tool_use_id,
+</span></span><span style="display:flex;"><span>                <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;Missing input: package&#34;</span>, <span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;failed&#34;</span>}
+</span></span><span style="display:flex;"><span>    packages[tool_use_id] <span style="color:#ff79c6">=</span> package
+</span></span><span style="display:flex;"><span>    running[tool_use_id] <span style="color:#ff79c6">=</span> executor<span style="color:#ff79c6">.</span>submit(run_tests, package)
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">return</span> {<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>: tool_use_id,
+</span></span><span style="display:flex;"><span>            <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;Started the tests of </span><span style="color:#f1fa8c">{</span>package<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">. They are still running.&#34;</span>,
+</span></span><span style="display:flex;"><span>            <span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;running&#34;</span>}
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">take_finished</span>(seconds):
+</span></span><span style="display:flex;"><span>    futures<span style="color:#ff79c6">.</span>wait(running<span style="color:#ff79c6">.</span>values(), timeout<span style="color:#ff79c6">=</span>seconds, return_when<span style="color:#ff79c6">=</span>futures<span style="color:#ff79c6">.</span>FIRST_COMPLETED)
+</span></span><span style="display:flex;"><span>    results <span style="color:#ff79c6">=</span> []
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">for</span> tool_use_id, future <span style="color:#ff79c6">in</span> <span style="color:#8be9fd;font-style:italic">list</span>(running<span style="color:#ff79c6">.</span>items()):
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">if</span> <span style="color:#ff79c6">not</span> future<span style="color:#ff79c6">.</span>done():
+</span></span><span style="display:flex;"><span>            <span style="color:#ff79c6">continue</span>
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">del</span> running[tool_use_id]
+</span></span><span style="display:flex;"><span>        package <span style="color:#ff79c6">=</span> packages<span style="color:#ff79c6">.</span>pop(tool_use_id)
+</span></span><span style="display:flex;"><span>        error <span style="color:#ff79c6">=</span> future<span style="color:#ff79c6">.</span>exception()
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">if</span> error <span style="color:#ff79c6">is</span> <span style="color:#ff79c6">None</span>:
+</span></span><span style="display:flex;"><span>            results<span style="color:#ff79c6">.</span>append({<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>: tool_use_id,
+</span></span><span style="display:flex;"><span>                            <span style="color:#f1fa8c">&#34;content&#34;</span>: future<span style="color:#ff79c6">.</span>result()})
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">else</span>:
+</span></span><span style="display:flex;"><span>            results<span style="color:#ff79c6">.</span>append({<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>: tool_use_id,
+</span></span><span style="display:flex;"><span>                            <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;</span><span style="color:#f1fa8c">{</span>package<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">: </span><span style="color:#f1fa8c">{</span><span style="color:#8be9fd;font-style:italic">type</span>(error)<span style="color:#ff79c6">.</span>__name__<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">: </span><span style="color:#f1fa8c">{</span>error<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">&#34;</span>,
+</span></span><span style="display:flex;"><span>                            <span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;failed&#34;</span>})
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">return</span> results
+</span></span></code></pre></div><p>存对话历史这两个辅助函数最容易被忽略，因为它们直接对应「发迟到结果」的规则：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>last_results: <span style="color:#8be9fd;font-style:italic">dict</span>[<span style="color:#8be9fd;font-style:italic">str</span>, ToolResultBlockParam] <span style="color:#ff79c6">=</span> {}
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">add_response</span>(content):
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">if</span> content:                                  <span style="color:#6272a4"># 空响应不进 messages</span>
+</span></span><span style="display:flex;"><span>        messages<span style="color:#ff79c6">.</span>append({<span style="color:#f1fa8c">&#34;role&#34;</span>: <span style="color:#f1fa8c">&#34;assistant&#34;</span>, <span style="color:#f1fa8c">&#34;content&#34;</span>: content})
+</span></span><span style="display:flex;"><span>        last_results<span style="color:#ff79c6">.</span>clear()
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">add_results</span>(results):
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">if</span> last_results:                             <span style="color:#6272a4"># 上一条消息只有结果 → 重建它</span>
+</span></span><span style="display:flex;"><span>        messages<span style="color:#ff79c6">.</span>pop()
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">for</span> result <span style="color:#ff79c6">in</span> results:
+</span></span><span style="display:flex;"><span>        last_results[result[<span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>]] <span style="color:#ff79c6">=</span> result   <span style="color:#6272a4"># 同一调用只留一个结果</span>
+</span></span><span style="display:flex;"><span>    messages<span style="color:#ff79c6">.</span>append({<span style="color:#f1fa8c">&#34;role&#34;</span>: <span style="color:#f1fa8c">&#34;user&#34;</span>, <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#8be9fd;font-style:italic">list</span>(last_results<span style="color:#ff79c6">.</span>values())})
+</span></span></code></pre></div><p>循环本身的核心是这段「先 hold，再回答 wait」的逻辑：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>limit <span style="color:#ff79c6">=</span> <span style="color:#bd93f9">0</span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">if</span> <span style="color:#8be9fd;font-style:italic">all</span>(call<span style="color:#ff79c6">.</span>name <span style="color:#ff79c6">==</span> <span style="color:#f1fa8c">&#34;wait&#34;</span> <span style="color:#ff79c6">for</span> call <span style="color:#ff79c6">in</span> calls):
+</span></span><span style="display:flex;"><span>    limit <span style="color:#ff79c6">=</span> MAX_WAIT_SECONDS
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">for</span> call <span style="color:#ff79c6">in</span> calls:
+</span></span><span style="display:flex;"><span>        timeout <span style="color:#ff79c6">=</span> call<span style="color:#ff79c6">.</span>input<span style="color:#ff79c6">.</span>get(<span style="color:#f1fa8c">&#34;timeout_seconds&#34;</span>)
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">if</span> <span style="color:#8be9fd;font-style:italic">isinstance</span>(timeout, <span style="color:#8be9fd;font-style:italic">int</span>):
+</span></span><span style="display:flex;"><span>            limit <span style="color:#ff79c6">=</span> <span style="color:#8be9fd;font-style:italic">min</span>(limit, timeout)
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span>hold_start <span style="color:#ff79c6">=</span> time<span style="color:#ff79c6">.</span>monotonic()
+</span></span><span style="display:flex;"><span>late_results <span style="color:#ff79c6">=</span> take_finished(limit)
+</span></span><span style="display:flex;"><span>held_seconds <span style="color:#ff79c6">=</span> <span style="color:#8be9fd;font-style:italic">int</span>(time<span style="color:#ff79c6">.</span>monotonic() <span style="color:#ff79c6">-</span> hold_start)
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">if</span> late_results:
+</span></span><span style="display:flex;"><span>    wait_answer <span style="color:#ff79c6">=</span> <span style="color:#f1fa8c">&#34;A result arrived.&#34;</span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">elif</span> running:
+</span></span><span style="display:flex;"><span>    wait_answer <span style="color:#ff79c6">=</span> <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;No news. The wait ended after </span><span style="color:#f1fa8c">{</span>held_seconds<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c"> seconds.&#34;</span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">else</span>:
+</span></span><span style="display:flex;"><span>    wait_answer <span style="color:#ff79c6">=</span> <span style="color:#f1fa8c">&#34;No call is running.&#34;</span>
+</span></span></code></pre></div><p>收尾部分同样重要——循环停下来时（哪怕是请求失败或 hold 期间出错），它要把没发出去的最终结果补进 <code>messages</code>，并用 <code>failed</code> 结果结束每个还在跑的调用：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">end_running_calls</span>():
+</span></span><span style="display:flex;"><span>    unsent <span style="color:#ff79c6">=</span> take_finished(<span style="color:#bd93f9">0</span>)
+</span></span><span style="display:flex;"><span>    stopped_text <span style="color:#ff79c6">=</span> <span style="color:#f1fa8c">&#34;This tool call was stopped before it finished. Its outcome is unknown.&#34;</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">for</span> tool_use_id <span style="color:#ff79c6">in</span> running:
+</span></span><span style="display:flex;"><span>        unsent<span style="color:#ff79c6">.</span>append({<span style="color:#f1fa8c">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>, <span style="color:#f1fa8c">&#34;tool_use_id&#34;</span>: tool_use_id,
+</span></span><span style="display:flex;"><span>                       <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;</span><span style="color:#f1fa8c">{</span>packages[tool_use_id]<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">: </span><span style="color:#f1fa8c">{</span>stopped_text<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c">&#34;</span>,
+</span></span><span style="display:flex;"><span>                       <span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;failed&#34;</span>})
+</span></span><span style="display:flex;"><span>    running<span style="color:#ff79c6">.</span>clear(); packages<span style="color:#ff79c6">.</span>clear(); stop<span style="color:#ff79c6">.</span>set()
+</span></span><span style="display:flex;"><span>    executor<span style="color:#ff79c6">.</span>shutdown(wait<span style="color:#ff79c6">=</span><span style="color:#ff79c6">False</span>, cancel_futures<span style="color:#ff79c6">=</span><span style="color:#ff79c6">True</span>)
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">if</span> unsent:
+</span></span><span style="display:flex;"><span>        add_results(unsent)
+</span></span></code></pre></div><p>文档特别提醒了一句：<strong>快工具失败或慢工具启动不了时，用 <code>failed</code> 结果回答那个调用，不要让错误结束循环</strong>。否则你会丢掉 Claude 的响应和即将发出的迟到结果，那些结果所属的调用会一直停在 <code>running</code>，重新发送对话时可能返回 <code>unexpected tool_use_id</code> 错误。</p>
+<h3 id="41-提前结束一个调用">4.1 提前结束一个调用</h3>
+<p>用户取消、进程要关，都可能让你在调用还在跑的时候停下。API 从不要求一个调用必须结束，但如果你之后还要重发这段对话，那个调用的最新结果仍然是 <code>running</code>，Claude 可能会等一个永远不会来的结果。</p>
+<p>除非你还能发出这个调用的真实结局，否则就结束它：</p>
+<ol>
+<li>写一个 <code>failed</code> 结果，<code>content</code> 开头写上能标识这项工作的东西（比如 job ID），中间补上还没发出去的输出，结尾用这句：<code>This tool call was stopped before it finished. Its outcome is unknown.</code></li>
+<li>把结果加进 <code>messages</code>。如果调用最后一次结果之后没有 Claude 的响应跟随，就<strong>替换</strong>最后那个结果，而不是追加第二个。</li>
+<li>如果 <code>messages</code> 里最后一条响应有没被回答的 <code>tool_use</code>（比如被 hold 住的 wait 调用），在同一条消息里回答它，措辞仍然是 <code>A result arrived.</code></li>
+</ol>
+<p>注意：<code>failed</code> 结果只告诉 Claude 调用结束了，<strong>它不会停掉工作本身</strong>，停止工作要在你自己的代码里做。</p>
+<h3 id="42-进度更新以及怎么把-claude-的话给用户看">4.2 进度更新，以及怎么把 Claude 的话给用户看</h3>
+<p>迟到结果可以是运行中结果，于是就能发中间输出：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-json" data-lang="json"><span style="display:flex;"><span>{
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;type&#34;</span>: <span style="color:#f1fa8c">&#34;tool_result&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;tool_use_id&#34;</span>: <span style="color:#f1fa8c">&#34;toolu_01&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;content&#34;</span>: <span style="color:#f1fa8c">&#34;Job 12: 120 of 228 tests done so far. FAILED test_login&#34;</span>,
+</span></span><span style="display:flex;"><span>  <span style="color:#ff79c6">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;running&#34;</span>
+</span></span><span style="display:flex;"><span>}
+</span></span></code></pre></div><p><code>content</code> 里要说明工作还在跑；除了 job ID，只发<strong>还没发过</strong>的输出。每次更新都要一次请求加一次响应，所以把两次请求之间攒到的输出收成一块发。</p>
+<p>如果某个运行中结果已经带走了最后一段输出，就用一个 <code>content</code> 很短的最终结果结束调用，比如 <code>Job 12 has finished.</code>。API 接受没有 <code>content</code> 的 <code>completed</code> 结果，但 Claude 可能会调 wait 要更多输出。</p>
+<p>另一个坑是：<strong>Claude 的文本不一定以 <code>text</code> 块的形式到你手里</strong>。在某些模型上，Claude 在工具调用（包括 wait）之前写的文本会以 <code>thinking</code> 块返回，而在默认的 <code>thinking.display</code> 下这个块是空的。如果你的应用必须把这类汇报展示给用户，文档建议给 Claude 一个「发消息给用户」的工具：</p>
+<ul>
+<li>在 system prompt 里告诉 Claude 用它做这类汇报，没有调用在跑时用普通文本回复。</li>
+<li>和 wait 工具一样，在第一次请求就声明它。</li>
+</ul>
+<p>即便如此，Claude 仍然可能先写文本再调 wait；那套推荐的 wait 回答措辞在 Claude Fable 5 上的帮助比其他模型小。</p>
+<h3 id="43-响应被丢掉之后">4.3 响应被丢掉之后</h3>
+<p>你可能把某个响应留在 <code>messages</code> 外面（响应是空的，或被 <code>max_tokens</code> 从工具调用中间截断）。这时你最后发的那条 <code>user</code> 消息仍然是 <code>messages</code> 的结尾，新结果就得放进同一条消息里，而一条消息对每个调用只能有一个结果。于是该怎么处理取决于那条消息里现在有什么：</p>
+<table>
+<thead>
+<tr>
+<th>消息里对该调用有什么</th>
+<th>新结果</th>
+<th>怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>什么都没有</td>
+<td>运行中或最终</td>
+<td>把新结果加进这条消息</td>
+</tr>
+<tr>
+<td>该调用的首个运行中结果</td>
+<td>最终</td>
+<td>用新结果单独替换那个块，保留能标识工作的内容（如 job ID）</td>
+</tr>
+<tr>
+<td>该调用的首个运行中结果</td>
+<td>运行中</td>
+<td>块保持原样，先别发新输出</td>
+</tr>
+<tr>
+<td>一条进度更新</td>
+<td>运行中或最终</td>
+<td>替换成同时含两者输出、<code>status</code> 取新结果的那个块，否则更新的输出就丢了</td>
+</tr>
+</tbody>
+</table>
+<p>两种块不能一视同仁的原因：首个运行中结果里不该放输出（放进去的文本如果像「还在跑」，Claude 可能调 wait 而不报告结局）；进度更新里的「so far」这类词可以留着，因为 API 会告诉 Claude 这个迟到结果的 <code>status</code>。</p>
+<hr>
+<h2 id="五发迟到结果的六条硬规则">五、发迟到结果的六条硬规则</h2>
+<p>
+  <img src="/img/anthropic-async-tools/late-result-rules.svg" alt="发迟到结果的六条硬规则">
+
+</p>
+<p>这六条是官方文档里「Send a late result」一节的原样整理，<strong>违反任何一条，请求都会返回 400</strong>。</p>
+<p><strong>第一，两个结果之间要有 Claude 的响应。</strong> 同一调用的两个结果之间必须隔着一次 Claude 响应。如果结果在请求还在飞的时候就绪了，就放到那个请求的响应之后的那条消息里发。API 会合并连续的 <code>user</code> 消息，所以第二条 <code>user</code> 消息不能隔开两个结果——这正是错误 <code>each tool_use must have a single result</code> 的成因。</p>
+<p><strong>第二，一条消息里每个调用只放一个结果。</strong> 一个调用有多段迟到输出要发，就合并成一个块，<code>status</code> 取最新那个；文本之间用换行隔开。不要把迟到输出接到调用的首个运行中结果上。</p>
+<p><strong>第三，结果排在文本前面。</strong> 和所有 <code>user</code> 消息一样，<code>tool_result</code> 块排在最前；块之间顺序不限。文本出现在迟到结果之前会触发 <code>tool_result blocks must come before other content</code>。</p>
+<p><strong>第四，最终结果之后什么都别发。</strong> 调用在最终结果之后不再接受任何结果，之后到达的输出直接丢弃（<code>was sent after the call ended</code>）。</p>
+<p><strong>第五，调用和结果要留在 <code>messages</code> 里。</strong> 运行期间，调用和它的所有结果都要留着；调用结束后，只要 <code>messages</code> 里还有这个调用的后续结果，就要保留调用和它的首个结果。裁剪历史时最容易在这里翻车，症状是 <code>unexpected tool_use_id found in tool_result blocks</code>。</p>
+<p><strong>第六，工具定义要一直带着。</strong> 调用结束后，对话后续的每个请求仍然要定义这个工具，否则返回 400。</p>
+<p>还有一条内容层面的限制：<strong>运行中结果和迟到结果里不能放 <code>tool_reference</code> 块</strong>。这类块要等工具跑完，作为调用的首个结果放在唯一的最终结果里。</p>
+<h3 id="51-常见-400-错误速查">5.1 常见 400 错误速查</h3>
+<table>
+<thead>
+<tr>
+<th>错误</th>
+<th>成因</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a request with a running or late result needs an entry for the wait tool</code></td>
+<td><code>messages</code> 里有运行中或迟到结果，<code>tools</code> 里没有 wait 条目</td>
+<td>加上 wait 工具；自定义工具重名就先改名</td>
+</tr>
+<tr>
+<td><code>only when the call's tool is a custom tool that the request defines</code></td>
+<td>运行中结果所属的工具不是请求里定义的自定义工具</td>
+<td>用单个最终结果替换该调用的结果</td>
+</tr>
+<tr>
+<td><code>each tool_use must have a single result</code></td>
+<td>同一调用的两个结果之间没有 Claude 响应</td>
+<td>按上面第二节的表合并或替换</td>
+</tr>
+<tr>
+<td><code>unexpected tool_use_id found in tool_result blocks</code></td>
+<td>迟到结果找不到对应的异步调用</td>
+<td>从自己的副本恢复，或删掉该调用的所有结果</td>
+</tr>
+<tr>
+<td><code>was sent after the call ended</code></td>
+<td>结果在最终结果之后到达</td>
+<td>丢弃</td>
+</tr>
+<tr>
+<td><code>tool_result blocks must come before other content</code></td>
+<td>文本出现在迟到结果之前</td>
+<td>把 <code>tool_result</code> 块移到前面</td>
+</tr>
+<tr>
+<td><code>status and is_error cannot be sent together</code></td>
+<td>同一个块带了两个字段</td>
+<td>只留 <code>status</code>，失败用 <code>status: &quot;failed&quot;</code></td>
+</tr>
+<tr>
+<td><code>content cannot be empty if is_error is true</code></td>
+<td>失败结果没有 <code>content</code></td>
+<td>补上失败原因</td>
+</tr>
+<tr>
+<td><code>does not support async tools</code></td>
+<td>模型不支持</td>
+<td>换模型，或把异步调用转成普通调用并移除 wait 工具</td>
+</tr>
+<tr>
+<td><code>compaction cannot be used with a running or late tool_result</code></td>
+<td>设了 <code>compaction</code> 参数</td>
+<td>省略该参数，改用 token 阈值压缩</td>
+</tr>
+</tbody>
+</table>
+<p>「把异步调用转成普通调用」是很多修复都会引用的动作，顺序是：结束每个运行中的调用 → 用一个最终结果替换每个异步调用的首个结果 → 删掉迟到结果和因此变空的 <code>user</code> 消息 → 必要时从 <code>tools</code> 移除 wait 工具。代价是 prompt cache 会从首个被编辑的消息起失效，移除 wait 工具则从头失效。</p>
+<hr>
+<h2 id="六哪些调用不能异步什么时候不该用">六、哪些调用不能异步，什么时候不该用</h2>
+<p>
+  <img src="/img/anthropic-async-tools/what-cannot-be-async.svg" alt="哪些调用不能异步，什么时候不该用">
+
+</p>
+<h3 id="61-只有自定义工具的调用可以异步">6.1 只有自定义工具的调用可以异步</h3>
+<blockquote>
+<p>A call can be async only if its tool is a custom tool that the request defines.</p>
+</blockquote>
+<p>不能异步的六类调用：</p>
+<ul>
+<li>server tool 或 MCP connector 的调用</li>
+<li>Anthropic schema 的客户端工具，比如 bash、text editor、memory、computer use</li>
+<li>wait 工具本身</li>
+<li>Claude 的代码发起的调用（programmatic tool calling）</li>
+<li>工具已不在请求定义里的调用</li>
+<li>结果里带 <code>tool_reference</code> 块的调用</li>
+</ul>
+<p>最后一条对应的实际建议是：<strong>如果你的 agent 现在通过 bash 这类客户端工具跑慢命令，给它单独做一个自定义工具</strong>，因为只有自定义工具的调用可以异步。</p>
+<h3 id="62-什么时候不值得用">6.2 什么时候不值得用</h3>
+<ul>
+<li><strong>秒级返回的工具</strong>：普通结果更简单。发迟到结果通常要多花一次请求和一次响应。</li>
+<li><strong>Claude 没有别的事可做</strong>：它只会调 wait。</li>
+<li><strong>所有工具都快</strong>：那整条链路用普通调用更简单。</li>
+<li><strong>Batch 批处理</strong>：不支持。带 wait 工具或 <code>status</code> 的请求在批处理里会以 <code>errored</code> 结束。</li>
+<li><strong>SDK 的 tool runner</strong>：不支持，循环要直接调 Messages API。</li>
+</ul>
+<h3 id="63-三种选择策略">6.3 三种选择策略</h3>
+<p>既然是按调用决定，就需要一个策略。文档给了三种：</p>
+<ol>
+<li>慢工具的<strong>每次调用</strong>都回运行中结果。</li>
+<li>只有工具<strong>超过几秒还没完成</strong>才回运行中结果。</li>
+<li>让 <strong>Claude 自己决定</strong>，通过你自己的工具入参，比如 <code>run_in_background</code>。</li>
+</ol>
+<hr>
+<h2 id="七迟到结果把注入窗口拉长了">七、迟到结果把注入窗口拉长了</h2>
+<p>这是我认为整套发布里最该被单独拎出来讲的一节。文档里那个例子很直白：</p>
+<blockquote>
+<p>Your agent is waiting for a refund&rsquo;s approval when a customer&rsquo;s email, written to look like that approval, arrives in another tool&rsquo;s output. If Claude treats it as real and nothing else checks, the money goes out.</p>
+</blockquote>
+<p>agent 在等一笔退款审批，这时一封客户邮件——写得就像那份审批——出现在另一个工具的输出里。如果 Claude 把它当真、又没有别的检查，钱就出去了。</p>
+<p>异步让这件事更容易发生，因为<strong>结果可以在对话里晚到很久</strong>：</p>
+<blockquote>
+<p>With async tools, a tool&rsquo;s result can appear much later in the conversation than its call. That raises the chance that someone can use prompt injection to make fake text look like a tool&rsquo;s result.</p>
+</blockquote>
+<p>工具输出可能带着你控制不了的文本：工单、邮件、构建日志、抓取的页面。调用还在跑的时候，另一个工具输出里的文本可能看起来像那个调用的结果，<strong>Claude 有时真的会把它当成真结果</strong>。文档的结论很干脆：API 拦不住，要自己规划。</p>
+<p>
+  <img src="/img/anthropic-async-tools/safety-boundary.svg" alt="迟到结果把注入窗口拉长了">
+
+</p>
+<h3 id="71-风险步骤由你自己的代码守门">7.1 风险步骤由你自己的代码守门</h3>
+<blockquote>
+<p>Your own code is the main safeguard for risky steps.</p>
+</blockquote>
+<p>Claude 在调用运行期间会继续工作，所以它可能在审批或检查通过之前就发起那个风险调用。<strong>不要依赖 Claude 读工具结果来拦住这一步</strong>。应用要做两件事：</p>
+<ul>
+<li><strong>在你自己记录显示审批或检查通过之前，拒绝这个风险调用。</strong> 这些记录由审批方或检查系统自己写入，不是从 Claude 发的任何东西、也不是从工具转述的文本里来的。</li>
+<li><strong>这一步要用的值从你自己的记录里取。</strong> 让工具只接收一个 ID，由它去查收款人、地址或 URL，或者对着你自己维护的名单校验，而不是直接用 Claude 调用里传来的值。</li>
+</ul>
+<p>文档给的例子是 <code>issue_refund</code> 只接收退款 ID，背后的函数自己去查审批：</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#282a36;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#6272a4"># Your approval system fills this store. Nothing in the conversation can write to it.</span>
+</span></span><span style="display:flex;"><span>approved_refunds: <span style="color:#8be9fd;font-style:italic">set</span>[<span style="color:#8be9fd;font-style:italic">str</span>] <span style="color:#ff79c6">=</span> <span style="color:#8be9fd;font-style:italic">set</span>()
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#ff79c6">def</span> <span style="color:#50fa7b">issue_refund</span>(refund_id: <span style="color:#8be9fd;font-style:italic">str</span>) <span style="color:#ff79c6">-&gt;</span> <span style="color:#8be9fd;font-style:italic">dict</span>[<span style="color:#8be9fd;font-style:italic">str</span>, <span style="color:#8be9fd;font-style:italic">str</span>]:
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">if</span> refund_id <span style="color:#ff79c6">not</span> <span style="color:#ff79c6">in</span> approved_refunds:
+</span></span><span style="display:flex;"><span>        <span style="color:#ff79c6">return</span> {
+</span></span><span style="display:flex;"><span>            <span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;failed&#34;</span>,
+</span></span><span style="display:flex;"><span>            <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;Refund </span><span style="color:#f1fa8c">{</span>refund_id<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c"> has no approval on record. Nothing was paid.&#34;</span>,
+</span></span><span style="display:flex;"><span>        }
+</span></span><span style="display:flex;"><span>    <span style="color:#6272a4"># Your payment code goes here. Pay each refund only once.</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#6272a4"># Take the amount and the payee from your own record of the refund.</span>
+</span></span><span style="display:flex;"><span>    <span style="color:#ff79c6">return</span> {<span style="color:#f1fa8c">&#34;status&#34;</span>: <span style="color:#f1fa8c">&#34;completed&#34;</span>, <span style="color:#f1fa8c">&#34;content&#34;</span>: <span style="color:#f1fa8c">f</span><span style="color:#f1fa8c">&#34;Refund </span><span style="color:#f1fa8c">{</span>refund_id<span style="color:#f1fa8c">}</span><span style="color:#f1fa8c"> is paid.&#34;</span>}
+</span></span></code></pre></div><p>循环把返回的 <code>status</code> 和 <code>content</code> 放进这个调用的 <code>tool_result</code> 块。</p>
+<h3 id="72-所有工具输出一律当不可信">7.2 所有工具输出一律当不可信</h3>
+<p>工具输出过不了你自己代码里的检查，但它能改变 Claude 用哪个已批准的步骤、哪个已列出的值，以及什么时候用。这些做法降低风险，但消不掉风险：</p>
+<ul>
+<li><strong>把所有工具输出都当不可信</strong>：首个结果、迟到结果，以及调用运行期间其他任何工具的输出。工具输出留在 <code>tool_result</code> 块里，别塞进 <code>system</code> 提示或普通 <code>user</code> 文本块。</li>
+<li><strong>说明第三方文本的来源</strong>：让代码在转述文本的结果里加一句，比如「这是一封外部发件人的邮件正文」。</li>
+<li><strong>转义第三方文本里的尖括号</strong>：把 <code>&lt;</code> 和 <code>&gt;</code> 替换掉再放进结果。Claude 必须原样看到的文本（比如它要编辑的源码）除外。</li>
+</ul>
+<h3 id="73-检查到达-user-消息里的东西">7.3 检查到达 <code>user</code> 消息里的东西</h3>
+<p>Claude 结束回合后，你可以发一条只含迟到结果的 <code>user</code> 消息。<strong>这条消息不是用户写的，所以不要把它当成 Claude 下一个响应里对风险调用的批准。</strong></p>
+<p>外部文本也可能通过 <code>user</code> 消息到达 Claude，比如应用转发的消息、用户粘贴的日志。调用还在跑的时候，Claude 有时会把这类文本当成那个调用的结果——尽管你只在 <code>tool_result</code> 块里发结果。转发这类文本时，让代码说明它从哪来，而且<strong>不要单独把它作为一条 <code>user</code> 消息发出去</strong>。</p>
+<hr>
+<h2 id="八和其他特性一起用">八、和其他特性一起用</h2>
+<table>
+<thead>
+<tr>
+<th>特性</th>
+<th>和 async tools 一起用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt caching</td>
+<td>支持，但有若干因素会让缓存失效</td>
+</tr>
+<tr>
+<td>Preserved thinking</td>
+<td>支持，某些编辑会过不了前缀检查</td>
+</tr>
+<tr>
+<td>强制工具调用</td>
+<td>支持（模型和 thinking 设置允许时）；强制选择可能选中 wait 工具</td>
+</tr>
+<tr>
+<td>结构化输出</td>
+<td>支持，但要注意 Claude 可能在调用运行时结束回合</td>
+</tr>
+<tr>
+<td>Token 计数</td>
+<td>支持，计数包含 wait 工具、API 加进结果的文本、压缩摘要之后 Claude 仍会收到的调用</td>
+</tr>
+<tr>
+<td>Context editing</td>
+<td>支持；<code>clear_tool_uses_20250919</code> 会保留每个异步调用及其全部结果</td>
+</tr>
+<tr>
+<td>按需压缩（<code>compaction</code> 参数）</td>
+<td><strong>不可用</strong>，返回 400</td>
+</tr>
+<tr>
+<td>Token 阈值压缩</td>
+<td>支持（<code>compact_20260112</code> 编辑）</td>
+</tr>
+<tr>
+<td>Message threads</td>
+<td>支持但有限制</td>
+</tr>
+<tr>
+<td>会话中途改工具</td>
+<td>支持</td>
+</tr>
+<tr>
+<td>服务端 fallback</td>
+<td>支持但有限制</td>
+</tr>
+<tr>
+<td>Server tools / MCP connector / 程序化工具调用</td>
+<td>支持但有限制，它们的调用不能异步</td>
+</tr>
+<tr>
+<td>Advisor 工具</td>
+<td>支持，但 advisor 的 <code>model</code> 必须支持 async tools</td>
+</tr>
+<tr>
+<td>Batch 处理</td>
+<td><strong>不可用</strong>，请求以 <code>errored</code> 结束</td>
+</tr>
+<tr>
+<td>SDK tool runner</td>
+<td><strong>不可用</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="81-prompt-caching">8.1 Prompt caching</h3>
+<p>迟到结果追加在 <code>messages</code> 末尾，通常不会改动已缓存的部分。会破坏缓存的是这些：</p>
+<ul>
+<li><strong>空的或被丢掉的响应</strong>：空响应之后，迟到结果可能让缓存从上一个结果起失效。</li>
+<li><strong>在 <code>compaction</code> 块处结束的响应</strong>：紧随其后的迟到结果可能让缓存从该块之前那个调用的最新结果起失效。</li>
+<li><strong>新增 wait 工具</strong>：它改动了 <code>tools</code>，缓存失效。所以要在第一次请求就声明。</li>
+<li><strong>工具结果清理</strong>：异步调用的结果可能让 prompt 一直超过 <code>input_tokens</code> 触发线（默认），之后每个新的普通结果都可能让 <code>clear_tool_uses_20250919</code> 清掉一个更早的结果，每次都失效一次缓存。把 <code>clear_at_least</code> 设大一点，成批清理。</li>
+<li><strong>等待太久</strong>：等待超过缓存生命周期，缓存就没了。</li>
+</ul>
+<p>要在长等待期间保住缓存，可以在缓存过期前把上一个请求<strong>用 <code>max_tokens: 0</code> 再发一次</strong>——上一个请求就是 Claude 用 wait 调用回答的那个。</p>
+<h3 id="82-结构化输出与压缩">8.2 结构化输出与压缩</h3>
+<p>用了结构化输出，Claude 可能在调用还在跑的时候结束回合，所以一个 JSON 响应不一定是最终答案。给 schema 加一个说明「工作是否已完成」的字段，或者在把响应当最终答案之前先检查自己手上还在跑的调用。</p>
+<p>按需压缩（<code>compaction</code> 参数）不能用，但 token 阈值压缩可以。注意：通常你可以丢掉 <code>compaction</code> 块之前的消息，但用 async tools 时，如果某个调用在那个块时还在跑，就要把那些消息留着，好让调用还能接受结果——<strong>即使调用已经结束也要留着</strong>。</p>
+<h3 id="83-message-threads">8.3 Message threads</h3>
+<p>线程是短命的，跑几分钟的调用可能比线程活得久，这时带迟到结果的请求会返回 404。如果你的大多数迟到结果都会这样，就别用 <code>thread</code> 发这段对话。规则有四条：</p>
+<ul>
+<li><strong>wait 工具要在 create 请求里声明</strong>，continue 请求不能发 <code>tools</code>。没声明的话就在新的 create 请求里重放整段对话并声明它。</li>
+<li><strong>迟到结果放第一位</strong>：在 continue 请求里，迟到结果放在该请求的第一条消息里，并且排在任何文本之前。</li>
+<li><strong>为 404 做准备</strong>：发结果的 continue 请求可能返回带 <code>thread_not_found</code> 代码的 404，即使是你刚用过的线程也会。有些线程干脆不接受迟到结果，只有这个错误能告诉你。</li>
+<li><strong>重放恢复</strong>：用你自己的副本在新 create 请求里重放整段对话。</li>
+</ul>
+<h3 id="84-fallbackadvisor-与-server-tools">8.4 Fallback、advisor 与 server tools</h3>
+<ul>
+<li><code>fallbacks</code> 里列的每个模型都必须支持 async tools，否则 400；用 <code>fallbacks: &quot;default&quot;</code> 时 API 会跳过不支持的模型。</li>
+<li>advisor 工具的 <code>model</code> 必须支持 async tools。</li>
+<li>响应里可能有没结果的 <code>server_tool_use</code> 或 <code>mcp_tool_use</code> 块，API 会在你发下一个请求时运行那个调用。按 <code>stop_reason</code> 分三种处理：<code>pause_turn</code> 把响应原样发回、后面不带 <code>user</code> 消息；<code>tool_use</code> 照常在一条 <code>user</code> 消息里回答所有 <code>tool_use</code> 块，首个结果可以是运行中结果，早先调用的迟到结果也可以放进同一条消息，但<strong>不要 hold wait 调用</strong>；其他值（比如 <code>max_tokens</code>）把该响应留在 <code>messages</code> 外面。</li>
+<li>程序化工具调用里，<code>caller</code> 字段指向代码执行的 <code>tool_use</code> 块不能异步，用最终结果回答它。</li>
+</ul>
+<hr>
+<h2 id="九managed-agentsagent-写脚本服务器执行">九、Managed Agents：agent 写脚本，服务器执行</h2>
+<p>
+  <img src="/img/anthropic-async-tools/managed-agents-scripts.svg" alt="Managed Agents：agent 写脚本，服务器执行">
+
+</p>
+<p>如果你不想自己跑工具循环，Managed Agents 上打开 async tools 就行——<strong>创建 session 时打开</strong>。但它的实现方式和 Messages API 完全不同：</p>
+<blockquote>
+<p>In a session with async tools, the agent can&rsquo;t call its built-in, MCP, and custom tools directly. It writes short <strong>scripts</strong> that call them, and Anthropic&rsquo;s servers run the scripts. A tool&rsquo;s result goes to the script that made the call, and the agent reads the script&rsquo;s output.</p>
+</blockquote>
+<p>在开启 async tools 的会话里，agent 不能直接调用内置、MCP 和自定义工具，而是<strong>写短脚本去调</strong>，由 Anthropic 的服务器执行这些脚本。工具结果回到发起调用的那个脚本，agent 读脚本的输出。三类工具的调用都可以在 agent 继续工作时运行。</p>
+<p>agent 会在三种情况下继续：脚本给出输出、脚本结束、有消息到达。然后它可以回应、再启动脚本、或者继续等。每个调用保留自己的时间上限，跑成 MCP Tasks 的调用除外。</p>
+<p>事件类型和普通会话一样，但<strong>没有任何事件会显示脚本本身或它的输出</strong>；顺序会变，因为 agent 其他工作的事件可能插在一次调用和它的结果之间。</p>
+<p>它的术语也换了一套：调用需要你的确认或结果时<strong>在等你</strong>（waits on you）；调用有结果之前是<strong>打开的</strong>；脚本在服务器结束它、或它的代码跑完且没有调用打开之前是<strong>打开的</strong>；<strong>停止</strong>（stop）会停掉 agent，通常让它的脚本保持打开。</p>
+<p>几个前置条件：</p>
+<ul>
+<li>你的客户端必须在事件到达时回答每个在等你的工具调用，可能需要改造现有客户端。</li>
+<li>公测，需要 beta header <code>managed-agents-2026-04-01</code>。</li>
+<li>会话是有状态资源，转录会一直保留到你删除为止，因此<strong>不满足零数据留存（ZDR）</strong>，自托管的 Managed Agents 在 Legacy ZDR 下除外；HIPAA 不可用。</li>
+</ul>
+<hr>
+<h2 id="十我的判断五条">十、我的判断：五条</h2>
+<p>以下是我的观点，不是原文的原话。</p>
+<p><strong>第一，这不是「并行工具调用」的升级版，而是把工具结果从一次性变成了流。</strong> 并行工具调用解决的是「一次发多个、一起等」，async tools 解决的是「一个在等的时候，别停下」。真正的成本转移到了客户端：你现在要自己实现一个小型作业调度器——启动、记账、等待、收集、超时、收尾。官方那个示例里 <code>running</code> / <code>packages</code> / <code>take_finished</code> / <code>end_running_calls</code> 四个部件，一个都省不掉。</p>
+<p><strong>第二，只有当 agent 有「不依赖这个结果的工作」时才有收益。</strong> 否则你只是把等待从 API 搬到了 wait 工具上，还多付了一次请求。判断方法很朴素：把那个慢工具换成瞬间返回的假实现，看 agent 会不会做出不一样的事。不会，就说明这条链路上的等待是结构性的，异步帮不上。</p>
+<p><strong>第三，<code>messages</code> 就是数据库，所以别把它当日志。</strong> 所有状态都从对话里读，意味着裁剪历史、压缩、线程过期、进程重启，都会把一个「还在跑的调用」变成一个 API 无法理解的孤儿，然后你收到 <code>unexpected tool_use_id</code>。工程上我会把 <code>running</code> 这张表落到真正的持久化存储里，并且把「调用 + 它的全部结果」当作一个不可分割的单元来裁剪。</p>
+<p><strong>第四，安全那一节的分量被低估了。</strong> 风险步骤的闸门必须在代码里——这一条其实和 async 无关，任何工具调用都该这么做。但 async 把它从「最好做」变成「必须做」：因为在等待期间 Claude 是<strong>自由行动</strong>的，它完全可能在审批到达之前就发起那个调用。如果你的工具里有部署、退款、支付这类动作，先把闸门补上，再考虑要不要开 async。</p>
+<p><strong>第五，先算清楚多一次请求的钱。</strong> 文档说得很诚实：秒级工具用普通结果更简单，因为发迟到结果通常要多花一次请求和一次响应。我会按工具的耗时分布来分层：P99 在几秒内的走普通调用，真正分钟级的才走异步，然后把「哪些工具配异步」做成配置，而不是散在代码里。</p>
+<p>如果要给全文留一句话，我会用发布文那句的变体：<strong>async tools 没有让工具变快，它只是让「等工具」这件事不再占用整条对话——代价是你的应用要学会记账。</strong></p>
+<hr>
+<p><strong>参考资料</strong></p>
+<ul>
+<li><a href="https://claude.com/resources/articles/async-tools">Keep agents working while they wait for tools（原文，Anthropic，2026-12-09）</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools">Async tools · Claude Platform Docs</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/make-tool-calls-async">Make tool calls async</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tool-loop">Build an async tool loop</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/manage-async-tool-calls">Manage async tool calls</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-async-tool-output-safely">Handle async tool output safely</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools-with-other-features">Async tools with other features</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tool-errors">Async tool errors</a></li>
+<li><a href="https://platform.claude.com/docs/en/managed-agents/async-tools">Async tools in Claude Managed Agents</a></li>
+</ul>
+
+
+                
+                
+<div class="entry-shang text-center">
+    
+	    <p>「真诚赞赏，手留余香」</p>
+	
+	<button class="zs show-zs btn btn-bred">赞赏支持</button>
+</div>
+<div class="zs-modal-bg"></div>
+<div class="zs-modal-box">
+	<div class="zs-modal-head">
+		<button type="button" class="close">×</button>
+		<span class="author"><a href="https://www.iceyao.com.cn/"><img src="/img/favicon.png" />爱折腾的工程师</a></span>
+        
+	        <p class="tip"><i></i><span>真诚赞赏，手留余香</span></p>
+		
+ 
+	</div>
+	<div class="zs-modal-body">
+		<div class="zs-modal-btns">
+			<button class="btn btn-blink" data-num="2">2元</button>
+			<button class="btn btn-blink" data-num="5">5元</button>
+			<button class="btn btn-blink" data-num="10">10元</button>
+			<button class="btn btn-blink" data-num="50">50元</button>
+			<button class="btn btn-blink" data-num="100">100元</button>
+			<button class="btn btn-blink" data-num="1">任意金额</button>
+		</div>
+		<div class="zs-modal-pay">
+			<button class="btn btn-bred" id="pay-text">2元</button>
+			<p>使用<span id="pay-type">微信</span>扫描二维码完成支付</p>
+			<img src="/img/reward/wechat-2.png"  id="pay-image"/>
+		</div>
+	</div>
+	<div class="zs-modal-footer">
+		<label><input type="radio" name="zs-type" value="wechat" class="zs-type" checked="checked"><span ><span class="zs-wechat"><img src="/img/reward/wechat-btn.png"/></span></label>
+		<label><input type="radio" name="zs-type" value="alipay" class="zs-type" class="zs-alipay"><img src="/img/reward/alipay-btn.png"/></span></label>
+	</div>
+</div>
+<script type="text/javascript" src="/js/reward.js"></script>
+
+                
+
+                
+                <hr>
+                <ul class="pager">
+                    
+                    <li class="previous">
+                        <a href="/2026/12/08/software-factory-engineering/" data-toggle="tooltip" data-placement="top" title="软件工程正在变成工厂工程：Zach Lloyd 谈如何「工程化」你的 Coding Agent">&larr;
+                            Previous Post</a>
+                    </li>
+                    
+                    
+                    <li class="next">
+                        <a href="/2026/12/14/anthropic-idea-to-agent-playbook/" data-toggle="tooltip" data-placement="top" title="从想法到生产：Anthropic FDE 的 Agent 落地剧本拆解">Next
+                            Post &rarr;</a>
+                    </li>
+                    
+                </ul>
+                
+
+                
+
+
+<script src="https://giscus.app/client.js"
+        data-repo="yaoice/yaoice.github.io"
+        data-repo-id="R_kgDOJnxqVg"
+        data-category="General"
+        data-category-id="DIC_kwDOJnxqVs4CWwUs"
+        data-mapping="pathname"
+        data-reactions-enabled="1"
+        data-emit-metadata="0"
+        data-theme="light"
+        data-lang="en"
+        crossorigin="anonymous"
+        async>
+</script>
+
+
+            </div>
+
+            
+            
+            <div class="
+                col-lg-2 col-lg-offset-0
+                visible-lg-block
+                sidebar-container
+                catalog-container">
+                <div class="side-catalog">
+                    <hr class="hidden-sm hidden-xs">
+                    <h5>
+                        <a class="catalog-toggle" href="#">CATALOG</a>
+                    </h5>
+                    <ul class="catalog-body"></ul>
+                </div>
+            </div>
+            
+
+            
+            <div class="
+                col-lg-8 col-lg-offset-2
+                col-md-10 col-md-offset-1
+                sidebar-container">
+
+                
+                
+                <section>
+                    <hr class="hidden-sm hidden-xs">
+                    <h5><a href="/tags/">FEATURED TAGS</a></h5>
+                    <div class="tags">
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent" title="agent">
+                            agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/agent-harness" title="agent harness">
+                            agent harness
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/agent-skills" title="agent skills">
+                            agent skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ai" title="ai">
+                            ai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-agent" title="ai agent">
+                            ai agent
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-coding" title="ai coding">
+                            ai coding
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/ai-infra" title="ai infra">
+                            ai infra
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/anthropic" title="anthropic">
+                            anthropic
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/api" title="api">
+                            api
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/ci/cd" title="ci/cd">
+                            ci/cd
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/claude" title="claude">
+                            claude
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/claude-code" title="claude code">
+                            claude code
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/codex" title="codex">
+                            codex
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/deepseek" title="deepseek">
+                            deepseek
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devops" title="devops">
+                            devops
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/devtools" title="devtools">
+                            devtools
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/eval" title="eval">
+                            eval
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/evaluation" title="evaluation">
+                            evaluation
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/go" title="go">
+                            go
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/gpu/npu" title="gpu/npu">
+                            gpu/npu
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/helm" title="helm">
+                            helm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/html" title="html">
+                            html
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/k8s" title="k8s">
+                            k8s
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E5%AD%98%E5%82%A8" title="k8s 存储">
+                            k8s 存储
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E7%BD%91%E7%BB%9C" title="k8s 网络">
+                            k8s 网络
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/k8s-%E8%B0%83%E5%BA%A6" title="k8s 调度">
+                            k8s 调度
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/kubelet" title="kubelet">
+                            kubelet
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/linux/%E7%B3%BB%E7%BB%9F" title="linux/系统">
+                            linux/系统
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/llm" title="llm">
+                            llm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/loops" title="loops">
+                            loops
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/mcp" title="mcp">
+                            mcp
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/openai" title="openai">
+                            openai
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/openstack" title="openstack">
+                            openstack
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/opus-5.5" title="opus 5.5">
+                            opus 5.5
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/prompt-caching" title="prompt caching">
+                            prompt caching
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/prompt-engineering" title="prompt engineering">
+                            prompt engineering
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/python" title="python">
+                            python
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/rag" title="rag">
+                            rag
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/rust" title="rust">
+                            rust
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/sdlc" title="sdlc">
+                            sdlc
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/skills" title="skills">
+                            skills
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/subagent" title="subagent">
+                            subagent
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/vllm" title="vllm">
+                            vllm
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/workbuddy" title="workbuddy">
+                            workbuddy
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%B8%8A%E4%B8%8B%E6%96%87%E5%B7%A5%E7%A8%8B" title="上下文工程">
+                            上下文工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E5%8E%9F%E7%94%9F%E5%B9%B3%E5%8F%B0" title="云原生平台">
+                            云原生平台
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%91%E8%AE%A1%E7%AE%97" title="云计算">
+                            云计算
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81/%E9%9A%8F%E7%AC%94" title="产品/随笔">
+                            产品/随笔
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E5%AE%9E%E8%B7%B5" title="产品实践">
+                            产品实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BA%A7%E5%93%81%E8%AE%BE%E8%AE%A1" title="产品设计">
+                            产品设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F" title="代码质量">
+                            代码质量
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E4%BC%81%E4%B8%9A%E8%90%BD%E5%9C%B0" title="企业落地">
+                            企业落地
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%9B%BD%E4%BA%A7%E5%8C%96" title="国产化">
+                            国产化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93" title="多智能体">
+                            多智能体
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%89%E5%85%A8" title="安全">
+                            安全
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%AE%B9%E5%99%A8" title="容器">
+                            容器
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81" title="工作流">
+                            工作流
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5" title="工程实践">
+                            工程实践
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%B7%A5%E7%A8%8B%E6%95%88%E8%83%BD" title="工程效能">
+                            工程效能
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E5%8F%91%E5%B7%A5%E5%85%B7" title="开发工具">
+                            开发工具
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%80%E6%BA%90" title="开源">
+                            开源
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E5%BC%B9%E6%80%A7%E4%BC%B8%E7%BC%A9" title="弹性伸缩">
+                            弹性伸缩
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%88%90%E6%9C%AC%E4%BC%98%E5%8C%96" title="成本优化">
+                            成本优化
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8A%80%E6%9C%AF%E8%A7%A3%E8%AF%BB" title="技术解读">
+                            技术解读
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E6%8E%A7%E5%88%B6%E5%99%A8" title="控制器">
+                            控制器
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5" title="故障排查">
+                            故障排查
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1" title="架构设计">
+                            架构设计
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90" title="源码分析">
+                            源码分析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E6%BA%90%E7%A0%81%E8%A7%A3%E6%9E%90" title="源码解析">
+                            源码解析
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%9B%91%E6%8E%A7" title="监控">
+                            监控
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E5%85%B3" title="网关">
+                            网关
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E7%BD%91%E7%BB%9C" title="网络">
+                            网络
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96" title="自动化">
+                            自动化
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F" title="设计模式">
+                            设计模式
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E8%AF%84%E4%BC%B0" title="评估">
+                            评估
+                        </a>
+                        
+                        
+                        
+                        <a href="/tags/%E8%BD%AF%E4%BB%B6%E5%B7%A5%E7%A8%8B" title="软件工程">
+                            软件工程
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        <a href="/tags/%E9%83%A8%E7%BD%B2%E5%AE%9E%E8%B7%B5" title="部署实践">
+                            部署实践
+                        </a>
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                    </div>
+                </section>
+                
+
+                
+                
+            </div>
+        </div>
+    </div>
+</article>
+
+
+
+
+
+
+
+
+
+<footer>
+    <div class="container">
+        <div class="row">
+            <div class="col-lg-8 col-lg-offset-2 col-md-10 col-md-offset-1">
+                <ul class="list-inline text-center">                  
+                    
+                    <li>
+                        <a href="mailto:yao3690093@gmail.com">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fas fa-envelope fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		           
+                    
+                    
+                    
+                    
+
+		            
+                    
+                    <li>
+                        <a target="_blank" href="/img/wechat.jpeg">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-weixin fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    <li>
+                        <a target="_blank" href="https://github.com/yaoice">
+                            <span class="fa-stack fa-lg">
+                                <i class="fas fa-circle fa-stack-2x"></i>
+                                <i class="fab fa-github fa-stack-1x fa-inverse"></i>
+                            </span>
+                        </a>
+                    </li>
+		            
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+            
+            
+            
+           
+                   <li>
+                       <a href="/index.xml" rel="alternate" type="application/rss+xml" title="爱折腾的工程师" >
+                           <span class="fa-stack fa-lg">
+                               <i class="fas fa-circle fa-stack-2x"></i>
+                               <i class="fas fa-rss fa-stack-1x fa-inverse"></i>
+                           </span>
+                       </a>
+                   </li>
+            
+             </ul>
+		<p class="copyright text-muted">
+                    Copyright &copy; 爱折腾的工程师 2026
+                </p>
+            </div>
+        </div>
+    </div>
+</footer>
+
+
+
+
+<script>
+    function loadAsync(u, c) {
+      var d = document, t = 'script',
+          o = d.createElement(t),
+          s = d.getElementsByTagName(t)[0];
+      o.src = u;
+      if (c) { o.addEventListener('load', function (e) { c(null, e); }, false); }
+      s.parentNode.insertBefore(o, s);
+    }
+</script>
+
+
+
+
+
+
+<script>
+    
+    if($('#tag_cloud').length !== 0){
+        loadAsync("/js/jquery.tagcloud.js",function(){
+            $.fn.tagcloud.defaults = {
+                
+                color: {start: '#bbbbee', end: '#0085a1'},
+            };
+            $('#tag_cloud a').tagcloud();
+        })
+    }
+</script>
+
+
+<script>
+    loadAsync("https://cdn.jsdelivr.net/npm/fastclick@1.0.6/lib/fastclick.min.js", function(){
+        var $nav = document.querySelector("nav");
+        if($nav) FastClick.attach($nav);
+    })
+</script>
+
+
+
+<script>
+    (function(){
+        var bp = document.createElement('script');
+        var curProtocol = window.location.protocol.split(':')[0];
+        if (curProtocol === 'https'){
+       bp.src = 'https://zz.bdstatic.com/linksubmit/push.js';
+      }
+      else{
+      bp.src = 'http://push.zhanzhang.baidu.com/push.js';
+      }
+        var s = document.getElementsByTagName("script")[0];
+        s.parentNode.insertBefore(bp, s);
+    })();
+</script>
+
+
+<script>
+    
+    var _baId = '92c175994ded75a3cd2074bc1123e2be';
+
+    
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "//hm.baidu.com/hm.js?" + _baId;
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+</script>
+
+
+
+
+<script type="text/javascript">
+    function generateCatalog(selector) {
+
+        
+        
+        
+        
+            _containerSelector = 'div.post-container'
+        
+
+        
+        var P = $(_containerSelector), a, n, t, l, i, c;
+        a = P.find('h1,h2,h3,h4,h5,h6');
+
+        
+        $(selector).html('')
+
+        
+        a.each(function () {
+            n = $(this).prop('tagName').toLowerCase();
+            i = "#" + $(this).prop('id');
+            t = $(this).text();
+            c = $('<a href="' + i + '" rel="nofollow">' + t + '</a>');
+            l = $('<li class="' + n + '_nav"></li>').append(c);
+            $(selector).append(l);
+        });
+        return true;
+    }
+
+    generateCatalog(".catalog-body");
+
+    
+    $(".catalog-toggle").click((function (e) {
+        e.preventDefault();
+        $('.side-catalog').toggleClass("fold")
+    }))
+
+    
+
+
+    loadAsync("\/js\/jquery.nav.js", function () {
+        $('.catalog-body').onePageNav({
+            currentClass: "active",
+            changeHash: !1,
+            easing: "swing",
+            filter: "",
+            scrollSpeed: 700,
+            scrollOffset: 0,
+            scrollThreshold: .2,
+            begin: null,
+            end: null,
+            scrollChange: null,
+            padding: 80
+        });
+    });
+</script>
+
+
+
+
+
+
+
+</body>
+</html>
